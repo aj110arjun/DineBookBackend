@@ -1,6 +1,7 @@
 """Date-scoped seating availability shared by booking and floor previews."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from sqlalchemy import or_
 
 from app.models.reservation import (
     BLOCKING_RESERVATION_STATUSES,
@@ -22,14 +23,24 @@ def table_statuses(db, tables, day, start, end):
     table_ids = [table.id for table in tables]
     blocked = {}
     if table_ids:
-        bookings = db.query(ReservationTable.table_id, Reservation).join(
-            Reservation, Reservation.id == ReservationTable.reservation_id
-        ).filter(
-            ReservationTable.table_id.in_(table_ids),
-            Reservation.status.in_(BLOCKING_RESERVATION_STATUSES),
-            Reservation.reservation_date >= day - timedelta(days=1),
-            Reservation.reservation_date <= finishes.date(),
-        ).all()
+        now = datetime.now(timezone.utc)
+        bookings = (
+            db.query(ReservationTable.table_id, Reservation)
+            .join(Reservation, Reservation.id == ReservationTable.reservation_id)
+            .filter(
+                ReservationTable.table_id.in_(table_ids),
+                Reservation.status.in_(BLOCKING_RESERVATION_STATUSES),
+                Reservation.reservation_date >= day - timedelta(days=1),
+                Reservation.reservation_date <= finishes.date(),
+                or_(
+                    Reservation.status != ReservationStatus.PENDING_PAYMENT,
+                    Reservation.hold_expires_at.is_(None),
+                    Reservation.hold_expires_at > now
+                )
+            )
+            .all()
+
+        )
         for table_id, booking in bookings:
             booking_start = datetime.combine(booking.reservation_date, booking.start_time)
             booking_end = datetime.combine(booking.reservation_date, booking.end_time)
