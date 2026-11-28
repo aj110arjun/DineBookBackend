@@ -134,6 +134,7 @@ class ReservationCreate(BaseModel):
     preorder_payment_method: str | None = Field(default=None, pattern="^(PAY_AT_DESK|WALLET|RAZORPAY)$")
     preorder_items: list[PreorderItem] = Field(default_factory=list, max_length=50)
     offer_code: str | None = Field(default=None, max_length=40)
+    
 
     @field_validator("start_time")
     @classmethod

@@ -19,6 +19,7 @@ class ReservationStatus(str, Enum):
     CANCELLED = "CANCELLED"
     REJECTED = "REJECTED"
     NO_SHOW = "NO_SHOW"
+    EXPIRED = "EXPIRED"
 
 
 class ReservationFulfillmentType(str, Enum):
@@ -55,6 +56,7 @@ class Reservation(Base):
     number_of_guests: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default=ReservationStatus.PENDING_PAYMENT.value)
     special_request: Mapped[str | None] = mapped_column(Text)
+    hold_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     fee_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     base_fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     extra_hour_rate: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"), server_default="0.00")
