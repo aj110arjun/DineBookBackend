@@ -210,7 +210,7 @@ def google_login(request: Request):
         forwarded_origin = f"{forwarded_proto}://{forwarded_host}".rstrip("/") if forwarded_host and forwarded_proto else ""
         request_origin = forwarded_origin
     frontend_origin = request_origin if request_origin in allowed_origins else settings.frontend_url.rstrip("/")
-    redirect_uri = f"{frontend_origin}/api/auth/customer/google/callback"
+    redirect_uri = settings.google_redirect_uri
     state = secrets.token_urlsafe(32)
     query = urllib.parse.urlencode({
         "client_id": settings.google_client_id,
