@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     google_client_id: str | None = None
     google_client_secret: str | None = None
+    google_redirect_uri: str | None = None
     cloudinary_cloud_name: str | None = None
     cloudinary_api_key: str | None = None
     cloudinary_api_secret: str | None = None
