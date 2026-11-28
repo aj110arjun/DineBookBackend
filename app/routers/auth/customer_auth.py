@@ -245,7 +245,8 @@ def google_callback(code: str | None = None, state: str | None = None,
     if settings.frontend_public_url:
         allowed_origins.add(settings.frontend_public_url.rstrip("/"))
     redirect_suffix = "/api/auth/customer/google/callback"
-    redirect_origin = ""
+    redirect_origin = settings.frontend_url.rstrip("/")
+    
     if oauth_redirect_uri and oauth_redirect_uri.endswith(redirect_suffix):
         candidate_origin = oauth_redirect_uri[:-len(redirect_suffix)].rstrip("/")
         if candidate_origin in allowed_origins:

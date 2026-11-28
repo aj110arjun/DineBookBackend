@@ -818,6 +818,7 @@ def create_reservation(
             number_of_guests=payload.number_of_guests, special_request=payload.special_request,
             status=ReservationStatus.CONFIRMED if payload.payment_method == PaymentMethod.WALLET else ReservationStatus.PENDING_PAYMENT,
             payment_status=PaymentStatus.PAID if payload.payment_method == PaymentMethod.WALLET else PaymentStatus.PENDING,
+            hold_expires_at=(datetime.now(timezone.utc) + timedelta(minutes=10) if payload.payment_method == PaymentMethod.RAZORPAY else None),
             paid_at=datetime.now(timezone.utc) if payload.payment_method == PaymentMethod.WALLET else None,
             preorder_payment_status=(PaymentStatus.PAID if preorder_method == PaymentMethod.WALLET else PaymentStatus.PENDING) if preorder_method else None,
             preorder_paid_at=datetime.now(timezone.utc) if preorder_method == PaymentMethod.WALLET else None,
