@@ -82,6 +82,27 @@ class Settings(BaseSettings):
             raise ValueError("AI_SUPPORT_CONTACT_URL must be a verified HTTPS support URL.")
         return value
 
+    @field_validator("google_redirect_uri")
+    @classmethod
+    def validate_google_redirect_uri(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        from urllib.parse import urlsplit
+        url = urlsplit(value)
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path != "/api/auth/customer/google/callback"
+        ):
+            raise ValueError(
+                "GOOGLE_REDIRECT_URI must be the public backend /api/auth/customer/google/callback URL."
+            )
+        return value
+
     model_config = SettingsConfigDict(
         # Resolve from the backend source directory so config works whether
         # the app is launched from Backend/src or the repository root.

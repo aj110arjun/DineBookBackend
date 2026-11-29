@@ -1,6 +1,7 @@
 import uuid
 import secrets
 import json
+import logging
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -25,7 +26,9 @@ router = APIRouter(prefix="/api/auth/customer", tags=["customer authentication"]
 session_router = APIRouter(tags=["customer sessions"])
 ACCESS_COOKIE = "dinebook_access_token"
 GOOGLE_STATE_COOKIE = "dinebook_google_oauth_state"
-GOOGLE_REDIRECT_COOKIE = "dinebook_google_oauth_redirect"
+GOOGLE_PARENT_ORIGIN_COOKIE = "dinebook_google_oauth_parent_origin"
+
+logger = logging.getLogger(__name__)
 
 
 class CustomerLoginRequest(BaseModel):
@@ -196,7 +199,7 @@ def login_customer(payload: CustomerLoginRequest, response: Response, db: Sessio
 
 @router.get("/google/login")
 def google_login(request: Request):
-    if not settings.google_client_id or not settings.google_client_secret:
+    if not settings.google_client_id or not settings.google_client_secret or not settings.google_redirect_uri:
         raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
     allowed_origins = {settings.frontend_url.rstrip("/")}
     if settings.frontend_public_url:
@@ -230,7 +233,10 @@ def google_login(request: Request):
     secure_cookie = frontend_origin.startswith("https://") or settings.auth_cookie_secure
     redirect.set_cookie(GOOGLE_STATE_COOKIE, state, max_age=600, httponly=True,
                         secure=secure_cookie, samesite="lax", path="/")
-    redirect.set_cookie(GOOGLE_REDIRECT_COOKIE, redirect_uri, max_age=600, httponly=True,
+    # Remember only the approved frontend origin for the popup result. The
+    # redirect URI itself is server configuration and must not be inferred from
+    # a request header when exchanging the authorization code.
+    redirect.set_cookie(GOOGLE_PARENT_ORIGIN_COOKIE, frontend_origin, max_age=600, httponly=True,
                         secure=secure_cookie, samesite="lax", path="/")
     return redirect
 
@@ -239,21 +245,17 @@ def google_login(request: Request):
 def google_callback(code: str | None = None, state: str | None = None,
                     error: str | None = None,
                     oauth_state: str | None = Cookie(default=None, alias=GOOGLE_STATE_COOKIE),
-                    oauth_redirect_uri: str | None = Cookie(default=None, alias=GOOGLE_REDIRECT_COOKIE),
+                    oauth_parent_origin: str | None = Cookie(default=None, alias=GOOGLE_PARENT_ORIGIN_COOKIE),
                     db: Session = Depends(get_db)):
     allowed_origins = {settings.frontend_url.rstrip("/")}
     if settings.frontend_public_url:
         allowed_origins.add(settings.frontend_public_url.rstrip("/"))
-    redirect_suffix = "/api/auth/customer/google/callback"
     redirect_origin = settings.frontend_url.rstrip("/")
-    
-    if oauth_redirect_uri and oauth_redirect_uri.endswith(redirect_suffix):
-        candidate_origin = oauth_redirect_uri[:-len(redirect_suffix)].rstrip("/")
-        if candidate_origin in allowed_origins:
-            redirect_origin = candidate_origin
-    if not redirect_origin:
-        redirect_origin = settings.frontend_url.rstrip("/")
-    redirect_uri = f"{redirect_origin}{redirect_suffix}"
+    if oauth_parent_origin in allowed_origins:
+        redirect_origin = oauth_parent_origin
+    # OAuth requires this value to be byte-for-byte identical to the value in
+    # the authorization request and the Google Console registration.
+    redirect_uri = settings.google_redirect_uri
     secure_cookie = redirect_origin.startswith("https://") or settings.auth_cookie_secure
 
     def popup_result(result_status: str, token: str | None = None):
@@ -272,13 +274,16 @@ if (window.opener) {{
                               httponly=True, secure=secure_cookie, samesite="lax", path="/")
         result.delete_cookie(GOOGLE_STATE_COOKIE, path="/", httponly=True,
                              secure=secure_cookie, samesite="lax")
-        result.delete_cookie(GOOGLE_REDIRECT_COOKIE, path="/", httponly=True,
+        result.delete_cookie(GOOGLE_PARENT_ORIGIN_COOKIE, path="/", httponly=True,
                              secure=secure_cookie, samesite="lax")
         return result
 
+    if error == "access_denied":
+        return popup_result("cancelled")
     if error or not code or not state or not oauth_state or not secrets.compare_digest(state, oauth_state):
+        logger.warning("Google OAuth callback rejected: missing or invalid state")
         return popup_result("failed")
-    if not settings.google_client_id or not settings.google_client_secret:
+    if not settings.google_client_id or not settings.google_client_secret or not redirect_uri:
         return popup_result("unavailable")
     try:
         token_request = urllib.request.Request(
@@ -294,19 +299,23 @@ if (window.opener) {{
         )
         with urllib.request.urlopen(token_request, timeout=10) as result:
             token_data = json.loads(result.read())
-        access_token = token_data.get("access_token")
-        if not access_token:
-            raise ValueError("Missing Google access token")
-        profile_request = urllib.request.Request(
-            "https://www.googleapis.com/oauth2/v2/userinfo",
-            headers={"Authorization": f"Bearer {access_token}"},
+        id_token = token_data.get("id_token")
+        if not id_token:
+            raise ValueError("Missing Google ID token")
+        token_info_request = urllib.request.Request(
+            "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode({"id_token": id_token}),
         )
-        with urllib.request.urlopen(profile_request, timeout=10) as result:
+        with urllib.request.urlopen(token_info_request, timeout=10) as result:
             profile = json.loads(result.read())
+        if profile.get("aud") != settings.google_client_id:
+            raise ValueError("Google ID token has an unexpected audience")
+        if profile.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}:
+            raise ValueError("Google ID token has an unexpected issuer")
         email = str(profile.get("email", "")).strip().lower()
-        if not email or not profile.get("verified_email"):
+        if not email or str(profile.get("email_verified", "")).lower() != "true":
             raise ValueError("Google account email is not verified")
     except Exception:
+        logger.exception("Google OAuth token verification failed")
         return popup_result("failed")
 
     customer = db.query(User).filter(User.email == email).first()
