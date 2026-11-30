@@ -59,7 +59,6 @@ def table_statuses(db, tables, day, start, end):
             changed = table.updated_at
             if changed is not None:
                 if changed.tzinfo is None:
-                    from datetime import timezone
                     changed = changed.replace(tzinfo=timezone.utc)
                 changed_day = changed.astimezone(RESTAURANT_TIMEZONE).date()
             else:
