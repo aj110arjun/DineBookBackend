@@ -76,7 +76,7 @@ def login_admin(payload: AdminLoginRequest, response: Response, db: Session = De
         },
     }
 
-def current_admin(
+def require_admin(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> User:
@@ -95,28 +95,36 @@ def current_admin(
         subject = claims.get("sub")
         admin_id = uuid.UUID(subject)
 
-        admin = (
-            db.query(User)
-            .filter(
-                User.id == admin_id,
-                User.role == UserRole.ADMIN,
-            )
-            .first()
-        )
+        user = db.query(User).filter(User.id == admin_id).first()
 
     except (ValueError, TypeError):
         raise unauthorized
 
     if (
-        admin is None
-        or admin.status != AccountStatus.ACTIVE
-        or not admin.is_active
-        or not admin.email_verified
-        or not session_is_current(claims, admin)
+        user is None
+        or user.status != AccountStatus.ACTIVE
+        or not user.is_active
+        or not user.email_verified
+        or not session_is_current(claims, user)
     ):
         raise unauthorized
 
-    return admin
+    # A valid, active session for another role is authenticated but may not
+    # use the administration API.  Keeping this distinction prevents callers
+    # from treating authorization failures as expired sessions.
+    if user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=403,
+            detail="Administrator privileges are required.",
+        )
+
+    return user
+
+
+# Existing routers import ``current_admin``.  Preserve that public dependency
+# name while exposing the reusable, intention-revealing ``require_admin`` for
+# all new protected admin endpoints.
+current_admin = require_admin
 
 @router.get("/me", response_model=AdminDetails)
 def get_current_admin(admin: User = Depends(current_admin)):

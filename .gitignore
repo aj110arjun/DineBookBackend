@@ -6,9 +6,13 @@ __pycache__/
 .pytest_cache/
 uploads/
 scripts/
+!app/scripts/
+!app/scripts/__init__.py
+!app/scripts/create_admin.py
 tests/
 !tests/
 tests/*
+!tests/test_admin_auth.py
 !tests/test_offer_discounts.py
 !tests/test_automatic_offers.py
 !tests/test_reviews.py
