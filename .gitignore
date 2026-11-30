@@ -1,0 +1,7 @@
+# Secrets and private documents: keep out of git
+dinebook_key/
+*.pem
+*recovery-codes*
+.env
+.env.*
+!.env.example

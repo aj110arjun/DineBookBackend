@@ -1,0 +1,177 @@
+DINEBOOK - 4-WEEK CROSS-PORTAL PROJECT PLAN
+=================================================
+
+
+=================================================
+WEEK 1
+=================================================
+
+Authentication
+  Customer: Registration & SignIn
+  Chef: SignIn
+  Manager: Resgistration, SignIn & Chef Entry
+  Platform Admin: SignIn & Restaurant Requests Management
+
+Restaurants
+  Customer: Restaurant Listing
+  Manager: Restaurant Profile
+  Platform Admin: Restaurant Management
+
+Passwords
+  Customer: ForgotPassword, ChangePassword
+  Chef: ForgotPassword, ChangePassword
+  Manager: ForgotPassword, ChangePassword, Chef Password - Initial Entry
+  Platform Admin: ForgotPassword, ChangePassword
+
+Filters and Search
+  Customer: Sort, Filter, Search – Restaurant
+  Manager: Sort, Filter, Search – Chef
+  Platform Admin: Sort, Filter, Search – Restaurant
+
+Menu
+  Customer: Browse categories/items
+  Chef: View assigned menu
+  Manager: CRUD categories and menu items
+
+
+=================================================
+WEEK 2
+=================================================
+
+Floors & table hierarchy
+  Customer: View floor/table availability context
+  Chef: View service/table context
+  Manager: Create/manage floors; assign tables to floors; table numbering unique per floor
+  Platform Admin: Read-only table/floor oversight
+
+Orders & checkout
+  Customer: Cart/checkout; apply eligible offer; order history/status
+  Chef: Receive and update preparation/order status
+  Manager: Manage incoming orders and lifecycle
+  Platform Admin: Read-only order lookup for support
+
+Reservations
+  Customer: Search slots; create, view, modify/cancel own reservation
+  Chef: View upcoming reservations; update operational status if allowed
+  Manager: Manage reservations; capacity/table context
+  Platform Admin: Read-only reservation oversight groundwork
+
+Menu variants & images
+  Customer: View variants, prices, item images
+  Chef: View item details
+  Manager: Manage variants, upload/manage images
+  Platform Admin: Read-only inspection
+
+
+=================================================
+WEEK 3
+=================================================
+
+Operating hours & availability
+  Customer: See opening hours and available booking windows
+  Chef: View service hours
+  Manager: Configure weekly hours, exceptions/closures
+  Platform Admin: Inspect hours for compliance/support
+
+Payments
+  Customer: Initiate payment; view result/refund status as supported
+  Chef: View payment/order status
+  Manager: Reconcile payments and order state
+  Platform Admin: Inspect payment events/status
+
+Offers & applicability rules
+  Customer: Browse/apply eligible offers at checkout
+  Manager: Create offers; item/category applicability; redemption limits
+  Platform Admin: Inspect offers and redemption records
+
+Reviews & moderation workflow
+  Customer: Submit/edit own review; flag inappropriate reviews
+  Chef: View relevant feedback
+  Manager: View reviews; reply as owner
+  Platform Admin: Flag queue; approve/reject/hide with moderation reason
+
+Chef invitations & onboarding
+  Chef: Email invitation With Temp Password; complete signup with assigned role
+  Manager: Invite staff by email; 
+  Platform Admin: Audit/inspect invitation lifecycle
+
+Notifications
+  Customer: Receive reservation/order/payment/review notifications
+  Chef: Receive assignment/order notifications
+  Manager: Receive booking/order/staff/payment alerts
+  Platform Admin: Receive approval, moderation and operational alerts
+
+Revenue
+  Chef: Payrolls from manager
+  Manager: Profits on the Restaurant
+  Platform Admin: Revenue from managers
+
+
+=================================================
+WEEK 4
+=================================================
+
+Dashboards & analytics
+  Customer: Customer booking/order summary
+  Chef: Chef operational queue and summary
+  Manager: Restaurant performance, bookings, orders, revenue
+  Platform Admin: Platform-wide metrics and operational queues
+
+Profiles & account management
+  Customer: Edit profile/contact preferences; password change
+  Chef: Edit chef profile
+  Manager: Edit owner/profile and restaurant contact details
+  Platform Admin: Manage own admin profile
+
+Audit logs & traceability
+  Customer: View own relevant activity where appropriate
+  Chef: Relevant activity visibility
+  Manager: Restaurant-scoped changes/history
+  Platform Admin: Search/filter authorized audit events incl. admin oversight, moderation, payment/webhook and AI/IVR actions
+
+Feature Freeze milestone
+  Customer: No new customer-facing scope after freeze; only P0/P1 fixes
+  Chef: Freeze operational scope; fixes only
+  Manager: Freeze owner scope; fixes only
+  Platform Admin: Freeze admin scope; release sign-off
+
+Deployment preparation & release
+  Customer: Production smoke test and support path
+  Chef: Production smoke test
+  Manager: Production configuration and runbook
+  Platform Admin: Monitoring, access review, release approval
+
+Workflow
+  Customer: Signup→browse→reserve→checkout→payment→review
+  Chef: Invite acceptance→assigned menu/orders
+  Manager: Restaurant setup→floors/hours→reservation/order/staff
+  Platform Admin: Approval→oversight→moderation→audit
+
+
+=================================================
+PROGRESS TRACKER
+=================================================
+
+Week 1: Setup & auth; DB migrations/core models; security foundation; restaurant lifecycle; basic menu
+  Completed:
+  Blockers:
+  % Done:
+  Notes:
+
+Week 2: Floors/table hierarchy; operating hours; reservations; variants/images
+  Completed:
+  Blockers:
+  % Done:
+  Notes:
+
+Week 3: Orders; payments/webhooks; offers/applicability; reviews/moderation; staff invites; notifications; admin oversight; AI/IVR conditional
+  Completed:
+  Blockers:
+  % Done:
+  Notes:
+
+Week 4: AI/IVR integration buffer; dashboards; profiles; audit logs; E2E/security regression; FEATURE FREEZE; deployment prep
+  Completed:
+  Blockers:
+  % Done:
+  Notes:
