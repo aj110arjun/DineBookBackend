@@ -52,6 +52,35 @@ the best automatic offer or a coupon (row-locked), then tax.
 all must be free, and their combined capacity must seat the party (422 with
 "N more seats needed" otherwise).
 
+## Floor matrix and table recommendations
+
+`GET /api/customer/reservations/availability` also returns
+`requested_guests` and `recommendations` (additive; existing fields unchanged).
+Algorithms live in `app/services/seating_layout.py` (pure, unit-tested in
+`tests/test_seating_layout.py`); `app/services/table_recommendation.py` loads the
+floor plan once per request and feeds them.
+
+* **Floor matrix** — one 2D grid per floor from `grid_row`/`grid_col`; tables
+  without (or with invalid/duplicate) coordinates are laid out four per row
+  below the plan and flagged `layout_source: "automatic"`. Positions are never
+  written back to the database.
+* **Compatibility graph** — edges join tables in touching cells (4-neighbourhood;
+  diagonals optional) on the same floor, in the same zone, whose shapes are
+  joinable. Automatically placed tables are never joined.
+* **Ranking** — knapsack DP checks feasibility and bounds each connected
+  component; connected groups of ≤ `TABLE_COMBINATION_MAX_TABLES` tables are
+  enumerated (memoised, minimal sets only) and sorted by tables used, empty
+  seats, fee, table number. Single tables are always candidates.
+* Policy settings: `TABLE_COMBINATION_MAX_TABLES` (3),
+  `TABLE_COMBINATION_ALLOW_DIAGONAL` (false), `TABLE_COMBINATION_SAME_ZONE_ONLY`
+  (true), `TABLE_COMBINATION_JOINABLE_SHAPES` (`square,rectangle`),
+  `TABLE_RECOMMENDATION_LIMIT` (5). They are global today; per-restaurant rules
+  would need a schema change.
+* Recommendations are advisory. Manual multi-table selection keeps its existing
+  contract (any free tables of the restaurant with enough seats), and booking
+  always re-locks and re-validates the submitted `table_ids` (below), so a
+  recommendation taken by someone else returns 409.
+
 ## Concurrency guarantee
 
 `create_reservation`:

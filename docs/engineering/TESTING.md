@@ -48,6 +48,8 @@ security-setting and AI unit tests still run.
 | `test_reservation_concurrency.py` | 8 parallel overlapping bookings (wallet and Razorpay) → exactly one succeeds; deterministic lock-wait interleaving |
 | `test_reservation_payments.py` | Razorpay checkout, provider failure, signature and amount checks, idempotent verify, hold expiry, late payment confirm/refund, desk confirmation |
 | `test_razorpay_webhooks.py` | signature (current + rotation secret), event id, idempotent replay, amount mismatch, late capture refund, top-up credited once, payment.failed |
+| `test_seating_layout.py` | floor matrix (empty/multi-floor/missing/duplicate/invalid positions, moves), table map, adjacency graph, knapsack DP vs brute force, ranking, large floors (no DB) |
+| `test_table_recommendations.py` | availability recommendations, slot overlap, maintenance, lapsed holds, revalidation 409, concurrent booking of one recommendation, legacy coordinates |
 | `test_floors_tables.py` | floor/zone/table CRUD, duplicates, tenant isolation, out-of-service guard, admin/chef views |
 | `test_ai_failure.py` | Ollama down, slow, malformed/oversized responses, context budget, friendly API errors |
 | `test_security_controls.py` | route contract snapshot, CSRF origin guard, CORS, headers, body limit, method allow-list, production settings, manual top-up guard |
