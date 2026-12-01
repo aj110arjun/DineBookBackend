@@ -64,6 +64,13 @@ from app.routers.auth.manager_auth import current_manager
 from app.routers.restaurants.operating_hours import effective_periods
 from app.services.notifications import notify_wallet_transaction
 from app.services.table_availability import table_statuses
+from app.services.table_recommendation import (
+    floor_table_positions,
+    has_enough_free_seats,
+    load_layout_tables,
+    recommend_for_slot,
+    slot_statuses,
+)
 from app.services.reservation_pricing import reservation_fee_quote
 
 
@@ -390,20 +397,6 @@ def within_operating_hours(db: Session, restaurant_id: uuid.UUID, day: date, sta
     return False
 
 
-def floor_table_positions(tables) -> dict:
-    active = [table for table in tables if table.status != "inactive"]
-    positioned = [table for table in active if table.grid_row is not None and table.grid_col is not None]
-    positions = {table.id: (table.grid_row, table.grid_col) for table in positioned}
-    first_row = max((table.grid_row for table in positioned), default=-1) + 1
-    unpositioned = sorted(
-        (table for table in active if table.id not in positions),
-        key=lambda table: (table.table_number, str(table.id)),
-    )
-    for index, table in enumerate(unpositioned):
-        positions[table.id] = (first_row + index // 4, index % 4)
-    return positions
-
-
 def suitable_table_groups(
     db: Session,
     restaurant_id: uuid.UUID,
@@ -466,34 +459,20 @@ def floor_layout_data(
     day: date,
     start: time,
     duration_minutes: int = 90,
+    *,
+    tables: list[DiningTable] | None = None,
+    statuses: dict[uuid.UUID, str] | None = None,
 ) -> list[dict]:
-    end = (datetime.combine(day, start) + timedelta(minutes=duration_minutes)).time()
+    """Return every non-inactive table with its matrix position and status for a slot.
 
-    tables = (
-        db.query(DiningTable)
-        .join(
-            RestaurantFloor,
-            DiningTable.floor_id == RestaurantFloor.id,
-        )
-        .filter(
-            DiningTable.restaurant_id == restaurant_id,
-            RestaurantFloor.is_active.is_(True),
-            DiningTable.status != "inactive",
-        )
-        .order_by(
-            RestaurantFloor.floor_number,
-            DiningTable.grid_row,
-            DiningTable.grid_col,
-            DiningTable.table_number,
-        )
-        .all()
-    )
-
-    statuses = table_statuses(db, tables, day, start, end)
-    positions = {}
-    for table in tables:
-        if table.id not in positions:
-            positions.update(floor_table_positions(table.floor.tables))
+    Callers that already loaded ``tables``/``statuses`` for the slot pass them in
+    so the floor plan is queried once per request.
+    """
+    if tables is None:
+        tables = load_layout_tables(db, restaurant_id)
+    if statuses is None:
+        statuses = slot_statuses(db, tables, day, start, duration_minutes)
+    positions = floor_table_positions(tables)
     return [
         {
             **table_group_data((table,), duration_minutes),
@@ -549,16 +528,28 @@ def availability(
             "tables": [],
             "reason": "The restaurant is closed or this time is outside its operating hours.",
         }
-    tables = suitable_table_groups(
-        db, restaurant_id, reservation_date, start_time, number_of_guests, duration_minutes=duration_minutes
-    )
+    # One table query and one reservation query serve the flag, the floor plan
+    # and the recommendations. Recommendations are advisory: booking re-locks
+    # and re-validates the chosen tables.
+    layout_tables = load_layout_tables(db, restaurant_id)
+    statuses = slot_statuses(db, layout_tables, reservation_date, start_time, duration_minutes)
     return {
         "restaurant_id": str(restaurant_id),
         "reservation_date": reservation_date.strftime("%d %B %Y"),
         "start_time": start_time.strftime("%H:%M"),
         "end_time": end.strftime("%H:%M"),
-        "available": bool(tables),
-        "tables": floor_layout_data(db, restaurant_id, reservation_date, start_time, duration_minutes),
+        "available": has_enough_free_seats(layout_tables, statuses, number_of_guests),
+        "tables": floor_layout_data(
+            db,
+            restaurant_id,
+            reservation_date,
+            start_time,
+            duration_minutes,
+            tables=layout_tables,
+            statuses=statuses,
+        ),
+        "requested_guests": number_of_guests,
+        "recommendations": recommend_for_slot(layout_tables, statuses, number_of_guests),
     }
 
 
@@ -580,6 +571,8 @@ def reservation_time_slots(
         raise HTTPException(status_code=404, detail="Restaurant not found.")
     operating_periods, _ = effective_periods(db, restaurant_id, reservation_date)
     slots = []
+    # Load the floor plan once; only the per-slot booking overlap is re-queried.
+    layout_tables = load_layout_tables(db, restaurant_id) if operating_periods else []
     if operating_periods:
         now = datetime.now(RESTAURANT_TIMEZONE)
         for period in operating_periods:
@@ -598,9 +591,7 @@ def reservation_time_slots(
                 start = time(minute_of_day // 60, minute_of_day % 60)
                 if slot_day <= now.date() or (slot_day == now.date() and start <= now.replace(tzinfo=None).time()):
                     continue
-                groups = suitable_table_groups(
-                    db, restaurant_id, reservation_date, start, number_of_guests, duration_minutes=duration_minutes
-                )
+                statuses = slot_statuses(db, layout_tables, reservation_date, start, duration_minutes)
                 slots.append(
                     {
                         "time": start.strftime("%H:%M"),
@@ -608,8 +599,16 @@ def reservation_time_slots(
                             datetime.combine(reservation_date, start) + timedelta(minutes=duration_minutes)
                         ).strftime("%H:%M"),
                         "duration_minutes": duration_minutes,
-                        "available": bool(groups),
-                        "tables": floor_layout_data(db, restaurant_id, reservation_date, start, duration_minutes),
+                        "available": has_enough_free_seats(layout_tables, statuses, number_of_guests),
+                        "tables": floor_layout_data(
+                            db,
+                            restaurant_id,
+                            reservation_date,
+                            start,
+                            duration_minutes,
+                            tables=layout_tables,
+                            statuses=statuses,
+                        ),
                     }
                 )
     return {

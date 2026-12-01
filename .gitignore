@@ -54,6 +54,8 @@ tests/*
 !tests/test_auth_roles.py
 !tests/test_reservations.py
 !tests/test_reservation_concurrency.py
+!tests/test_seating_layout.py
+!tests/test_table_recommendations.py
 !tests/test_reservation_payments.py
 !tests/test_razorpay_webhooks.py
 !tests/test_floors_tables.py
