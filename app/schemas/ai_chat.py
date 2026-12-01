@@ -1,4 +1,3 @@
-
 import re
 import uuid
 from datetime import date, datetime, time
@@ -9,7 +8,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models.customer_ai import AIMessageSender
 
 Language = Literal["auto", "en", "ml", "hi"]
-Action = Literal["faq", "reservations", "orders", "wallet", "payments", "refunds", "restaurants", "restaurant", "hours", "availability", "offers", "support"]
+Action = Literal[
+    "faq",
+    "reservations",
+    "orders",
+    "wallet",
+    "payments",
+    "refunds",
+    "restaurants",
+    "restaurant",
+    "hours",
+    "availability",
+    "offers",
+    "support",
+]
 
 
 class StrictModel(BaseModel):

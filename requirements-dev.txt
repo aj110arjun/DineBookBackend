@@ -1,0 +1,8 @@
+# Development and CI tooling (install with: pip install -r requirements.txt -r requirements-dev.txt)
+bandit==1.9.4
+coverage==7.18.0
+mypy==2.4.1
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.6
+pip-audit==2.10.1

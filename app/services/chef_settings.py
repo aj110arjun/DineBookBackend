@@ -4,19 +4,18 @@ from app.services.customer_settings import CATEGORY_FIELDS, notification_field, 
 
 CHEF_NOTIFICATION_DEFAULTS = ChefNotificationSettings().model_dump()
 CHEF_CATEGORY_FIELDS = {
-    category: CATEGORY_FIELDS[category]
-    for category in (NotificationCategory.ORDER, NotificationCategory.PAYMENT)
+    category: CATEGORY_FIELDS[category] for category in (NotificationCategory.ORDER, NotificationCategory.PAYMENT)
 }
 
 
 def chef_notification_values(db, chef_id):
-    return notification_values(db, chef_id, defaults=CHEF_NOTIFICATION_DEFAULTS,
-                               category_fields=CHEF_CATEGORY_FIELDS)
+    return notification_values(db, chef_id, defaults=CHEF_NOTIFICATION_DEFAULTS, category_fields=CHEF_CATEGORY_FIELDS)
 
 
 def chef_settings_response(db, chef, **kwargs):
-    return settings_response(db, chef, defaults=CHEF_NOTIFICATION_DEFAULTS,
-                             category_fields=CHEF_CATEGORY_FIELDS, **kwargs)
+    return settings_response(
+        db, chef, defaults=CHEF_NOTIFICATION_DEFAULTS, category_fields=CHEF_CATEGORY_FIELDS, **kwargs
+    )
 
 
 def chef_notification_allowed(db, chef, *, notification_type, category, metadata=None):

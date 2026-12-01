@@ -17,11 +17,16 @@ def get_settings(manager: User = Depends(current_manager), db: Session = Depends
 
 
 @router.patch("/notifications", response_model=ManagerSettingsResponse)
-def patch_notifications(payload: ManagerNotificationSettings, manager: User = Depends(current_manager),
-                        db: Session = Depends(get_db)):
-    return manager_settings_response(db, manager, section="notifications", changes=payload.model_dump(exclude_unset=True))
+def patch_notifications(
+    payload: ManagerNotificationSettings, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+):
+    return manager_settings_response(
+        db, manager, section="notifications", changes=payload.model_dump(exclude_unset=True)
+    )
 
 
 @router.patch("/general", response_model=ManagerSettingsResponse)
-def patch_general(payload: GeneralSettingsUpdate, manager: User = Depends(current_manager), db: Session = Depends(get_db)):
+def patch_general(
+    payload: GeneralSettingsUpdate, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+):
     return manager_settings_response(db, manager, section="general", changes=payload.model_dump(exclude_unset=True))

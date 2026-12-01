@@ -65,8 +65,9 @@ def chef_dict(chef: User) -> dict:
         "role": chef.role.value,
         "status": chef.status.value,
         "is_active": chef.is_active,
-        "invite_status": invite_status
+        "invite_status": invite_status,
     }
+
 
 def staff_member_dict(member: RestaurantStaff) -> dict:
     return {"id": str(member.id), "name": member.name, "created_at": member.created_at.isoformat()}
@@ -82,24 +83,32 @@ def manager_restaurant_id(manager: User, db: Session):
 def send_chef_credentials(email: str, name: str, password: str) -> None:
     login_url = f"{settings.frontend_public_url or settings.frontend_url}/chef/login"
     send_branded_email(
-        to=email, subject="Your DineBook chef account", title="Your chef account is ready",
+        to=email,
+        subject="Your DineBook chef account",
+        title="Your chef account is ready",
         intro=f"Hello {name}, your manager created a DineBook chef account for you.",
         detail="Sign in with the email address below. For your security, you’ll be asked to change this temporary password when you first sign in.",
-        highlight_label="Temporary password", highlight_value=password,
-        action_label="Sign in to DineBook", action_url=login_url,
-        plain_text=(f"Hello {name},\n\nYour manager created a DineBook chef account for you.\n"
-                    f"Sign in at {login_url}\n\nEmail: {email}\nTemporary password: {password}\n\n"
-                    "You will be asked to change this password when you first sign in."),
+        highlight_label="Temporary password",
+        highlight_value=password,
+        action_label="Sign in to DineBook",
+        action_url=login_url,
+        plain_text=(
+            f"Hello {name},\n\nYour manager created a DineBook chef account for you.\n"
+            f"Sign in at {login_url}\n\nEmail: {email}\nTemporary password: {password}\n\n"
+            "You will be asked to change this password when you first sign in."
+        ),
         error_detail="We couldn’t send the chef’s account email. Please try again.",
     )
-    
-
-
 
 
 @router.get("")
 def list_staff(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> list[dict]:
-    staff = db.query(User).filter(User.manager_id == manager.id, User.role == UserRole.CHEF).order_by(User.created_at.desc()).all()
+    staff = (
+        db.query(User)
+        .filter(User.manager_id == manager.id, User.role == UserRole.CHEF)
+        .order_by(User.created_at.desc())
+        .all()
+    )
     return [chef_dict(chef) for chef in staff]
 
 
@@ -138,10 +147,14 @@ def remove_staff_member(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     restaurant_id = manager_restaurant_id(manager, db)
-    member = db.query(RestaurantStaff).filter(
-        RestaurantStaff.id == member_id,
-        RestaurantStaff.restaurant_id == restaurant_id,
-    ).first()
+    member = (
+        db.query(RestaurantStaff)
+        .filter(
+            RestaurantStaff.id == member_id,
+            RestaurantStaff.restaurant_id == restaurant_id,
+        )
+        .first()
+    )
     if member is None:
         raise HTTPException(status_code=404, detail="Staff member not found.")
     db.delete(member)
@@ -150,7 +163,9 @@ def remove_staff_member(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_chef(payload: ChefCreateRequest, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+def create_chef(
+    payload: ChefCreateRequest, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict:
     email = str(payload.email).strip().lower()
     if db.query(User.id).filter(User.email == email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -179,7 +194,9 @@ def create_chef(payload: ChefCreateRequest, manager: User = Depends(current_mana
 
 
 @router.delete("/{chef_id}")
-def deactivate_chef(chef_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict[str, str]:
+def deactivate_chef(
+    chef_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict[str, str]:
     chef = db.query(User).filter(User.id == chef_id, User.manager_id == manager.id, User.role == UserRole.CHEF).first()
     if chef is None:
         raise HTTPException(status_code=404, detail="Chef staff member not found.")
@@ -188,36 +205,26 @@ def deactivate_chef(chef_id: uuid.UUID, manager: User = Depends(current_manager)
     db.commit()
     return {"message": "Chef account deactivated."}
 
+
 @router.post("/{chef_id}/resend-invitation")
-def resend_chef_invitation(chef_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict[str, str]:
+def resend_chef_invitation(
+    chef_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict[str, str]:
     chef = (
         db.query(User)
-        .filter(
-            User.id == chef_id,
-            User.manager_id == manager.id,
-            User.role == UserRole.CHEF
-        )
+        .filter(User.id == chef_id, User.manager_id == manager.id, User.role == UserRole.CHEF)
         .with_for_update()
         .first()
     )
 
     if chef is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Chef Account not found."
-        )
+        raise HTTPException(status_code=404, detail="Chef Account not found.")
 
-    if chef.status !=  AccountStatus.ACTIVE or not chef.is_active:
-        raise HTTPException(
-            status_code=400,
-            detail="This chef account is disabled."
-        )
+    if chef.status != AccountStatus.ACTIVE or not chef.is_active:
+        raise HTTPException(status_code=400, detail="This chef account is disabled.")
 
     if not chef.chef_invite_expired:
-        raise HTTPException(
-            status_code=400,
-            detail="Only expired invitations can be reissued."
-        )
+        raise HTTPException(status_code=400, detail="Only expired invitations can be reissued.")
 
     temporary_password = secrets.token_urlsafe(12)
     now = datetime.now(timezone.utc)

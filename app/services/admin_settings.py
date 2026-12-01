@@ -51,10 +51,7 @@ def admin_notification_allowed(
     metadata=None,
 ):
     # Essential notices bypass optional notification preferences.
-    if (
-        notification_type.startswith(("security.", "account.", "legal."))
-        or notification_type in ESSENTIAL_ADMIN_TYPES
-    ):
+    if notification_type.startswith(("security.", "account.", "legal.")) or notification_type in ESSENTIAL_ADMIN_TYPES:
         return True
 
     category = category.upper()
@@ -69,10 +66,6 @@ def admin_notification_allowed(
         return all(values[field] for field in fields)
 
     # Preserve preferences for any other existing notification category.
-    legacy = (
-        db.query(NotificationPreference)
-        .filter_by(user_id=admin.id, category=category)
-        .first()
-    )
+    legacy = db.query(NotificationPreference).filter_by(user_id=admin.id, category=category).first()
 
     return legacy is None or legacy.enabled

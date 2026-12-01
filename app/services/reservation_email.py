@@ -45,7 +45,9 @@ def _status(method: str | None, status: str | None, amount: Decimal | float | in
     return f"{(status or PaymentStatus.PENDING.value).replace('_', ' ').title()} · {_money(amount)} due"
 
 
-def _invoice_totals(item: Reservation) -> tuple[bool, Decimal, Decimal, Decimal, Decimal, Decimal, list[tuple[str, str]]]:
+def _invoice_totals(
+    item: Reservation,
+) -> tuple[bool, Decimal, Decimal, Decimal, Decimal, Decimal, list[tuple[str, str]]]:
     has_preorder = item.fulfillment_type == ReservationFulfillmentType.PREORDER and bool(item.preorder_items)
     preorder_amount = Decimal(item.preorder_total or 0)
     preorder_discount = Decimal(item.preorder_discount or 0)
@@ -59,15 +61,22 @@ def _invoice_totals(item: Reservation) -> tuple[bool, Decimal, Decimal, Decimal,
         ("Party size", f"{item.number_of_guests} guests"),
         ("Reservation time", f"{item.reservation_date.strftime('%d %B %Y')} · {item.start_time.strftime('%I:%M %p')}"),
         ("Reservation fee", _status(item.payment_method, item.payment_status, item.fee_amount)),
-        ("Preorder", "Not ordered" if not has_preorder else _status(item.preorder_payment_method, item.preorder_payment_status, preorder_amount)),
+        (
+            "Preorder",
+            "Not ordered"
+            if not has_preorder
+            else _status(item.preorder_payment_method, item.preorder_payment_status, preorder_amount),
+        ),
         ("Amount paid", f"INR {paid:.2f}"),
         ("Amount due", f"INR {due:.2f}"),
     ]
     if getattr(item, "extra_hours", 0):
         extra = Decimal(item.extra_fee_amount or 0)
-        rows.insert(3, ("Extra dining time", f"{item.extra_hours} hr x {_money(item.extra_hour_rate)} = {_money(extra)}"))
+        rows.insert(
+            3, ("Extra dining time", f"{item.extra_hours} hr x {_money(item.extra_hour_rate)} = {_money(extra)}")
+        )
     if item.preorder_offer_code:
-        rows.insert(5,("Offer applied", f"{item.preorder_offer_code} · discount INR {preorder_discount:.2f}"))
+        rows.insert(5, ("Offer applied", f"{item.preorder_offer_code} · discount INR {preorder_discount:.2f}"))
     if has_preorder and preorder_tax:
         rows.insert(4, (f"GST ({item.preorder_tax_percent}%)", f"INR {preorder_tax:.2f}"))
     return has_preorder, preorder_amount, preorder_discount, preorder_subtotal, paid, due, rows
@@ -77,15 +86,21 @@ def send_reservation_confirmation(db: Session, reservation_id: uuid.UUID) -> boo
     """Send a branded confirmation once, after the mandatory reservation fee is paid."""
 
     item = db.query(Reservation).filter(Reservation.id == reservation_id).with_for_update().first()
-    if (item is None or item.status != ReservationStatus.CONFIRMED
-            or item.payment_status != PaymentStatus.PAID or item.confirmation_email_sent_at):
+    if (
+        item is None
+        or item.status != ReservationStatus.CONFIRMED
+        or item.payment_status != PaymentStatus.PAID
+        or item.confirmation_email_sent_at
+    ):
         return False
 
     customer = db.query(User).filter(User.id == item.user_id).first()
     restaurant = db.query(Restaurant).filter(Restaurant.id == item.restaurant_id).first()
 
     if customer is None or restaurant is None or not customer.email:
-        logger.warning("Cannot send reservation confirmation email; customer or restaurant is missing for %s", reservation_id)
+        logger.warning(
+            "Cannot send reservation confirmation email; customer or restaurant is missing for %s", reservation_id
+        )
         return False
 
     if not customer_notification_allowed(
@@ -104,21 +119,39 @@ def send_reservation_confirmation(db: Session, reservation_id: uuid.UUID) -> boo
     reservation_code = f"RES-{item.id.hex[:8].upper()}"
     summary_rows = [(label, restaurant.name if label == "Restaurant" else value) for label, value in summary_rows]
     invoice = build_reservation_invoice_pdf(
-        item, restaurant, customer, tables, reservation_code, preorder_amount,
-        preorder_discount, preorder_subtotal, paid, due, has_preorder,
+        item,
+        restaurant,
+        customer,
+        tables,
+        reservation_code,
+        preorder_amount,
+        preorder_discount,
+        preorder_subtotal,
+        paid,
+        due,
+        has_preorder,
     )
     preorder_message = (
         f"Your preorder is included. Its payment status is {_status(item.preorder_payment_method, item.preorder_payment_status, item.preorder_total)}."
-        if has_preorder else "No preorder was added to this reservation."
+        if has_preorder
+        else "No preorder was added to this reservation."
     )
     intro = f"Hi {customer.name}, your reservation at {restaurant.name} is confirmed. The reservation fee has been paid. Your booking reference is {reservation_code}."
     detail = f"{preorder_message} Your invoice PDF and reservation pass image are attached. Present the pass when you arrive."
-    plain = "\n".join([
-        f"Hi {customer.name},", "", f"Your reservation at {restaurant.name} is confirmed. Reference: {reservation_code}.",
-        f"Date: {item.reservation_date.isoformat()} at {item.start_time.strftime('%I:%M %p')}",
-        f"Reservation fee: {_status(item.payment_method, item.payment_status, item.fee_amount)}",
-        preorder_message, "Your invoice PDF and reservation pass image are attached. Present the pass when you arrive.", "", "Warmly,", "The DineBook team",
-    ])
+    plain = "\n".join(
+        [
+            f"Hi {customer.name},",
+            "",
+            f"Your reservation at {restaurant.name} is confirmed. Reference: {reservation_code}.",
+            f"Date: {item.reservation_date.isoformat()} at {item.start_time.strftime('%I:%M %p')}",
+            f"Reservation fee: {_status(item.payment_method, item.payment_status, item.fee_amount)}",
+            preorder_message,
+            "Your invoice PDF and reservation pass image are attached. Present the pass when you arrive.",
+            "",
+            "Warmly,",
+            "The DineBook team",
+        ]
+    )
 
     try:
         reservation_pass = build_reservation_pass_png(item, restaurant, customer, tables, reservation_code)

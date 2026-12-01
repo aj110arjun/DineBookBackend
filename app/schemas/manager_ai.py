@@ -1,4 +1,5 @@
 """Fixed read-only operations; restaurant ownership never comes from the request."""
+
 import uuid
 from typing import Literal
 
@@ -6,7 +7,9 @@ from pydantic import Field, field_validator
 
 from app.schemas.ai_chat import AIAnswer, AIChatRequest, StrictModel
 
-ManagerAIAction = Literal["overview", "reservations", "orders", "payments", "revenue", "wallet", "tables", "help", "support"]
+ManagerAIAction = Literal[
+    "overview", "reservations", "orders", "payments", "revenue", "wallet", "tables", "help", "support"
+]
 ManagerAIPeriod = Literal["today", "yesterday", "last_7_days", "this_month"]
 
 

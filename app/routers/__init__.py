@@ -10,4 +10,16 @@ from app.routers.admin.admin_restaurants import router as admin_restaurants_rout
 from app.routers.auth.password_recovery import router as password_recovery_router
 
 
-__all__ = ["customer_auth_router", "customer_restaurants_router", "admin_restaurants_router", "admin_auth_router", "manager_auth_router", "manager_staff_router", "manager_menu_router", "admin_managers_router", "chef_auth_router", "chef_session_router", "password_recovery_router"]
+__all__ = [
+    "customer_auth_router",
+    "customer_restaurants_router",
+    "admin_restaurants_router",
+    "admin_auth_router",
+    "manager_auth_router",
+    "manager_staff_router",
+    "manager_menu_router",
+    "admin_managers_router",
+    "chef_auth_router",
+    "chef_session_router",
+    "password_recovery_router",
+]

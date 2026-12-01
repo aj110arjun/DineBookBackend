@@ -11,7 +11,14 @@ from app.models.user import User
 
 
 def _pdf_text(value: object) -> str:
-    return str(value).encode("latin-1", "replace").decode("latin-1").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    return (
+        str(value)
+        .encode("latin-1", "replace")
+        .decode("latin-1")
+        .replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+    )
 
 
 def _money(value: Decimal | float | int) -> str:
@@ -130,7 +137,12 @@ def build_reservation_invoice_pdf(
     page.append(f"0.06 0.39 0.43 rg BT /F1 9 Tf 48 {y} Td (PAYMENT DETAILS) Tj ET")
     payment_rows = [
         ("Reservation fee", f"{_status(item.payment_method, item.payment_status, fee)} · {_money(fee)}"),
-        ("Preorder", "Not ordered" if not has_preorder else _status(item.preorder_payment_method, item.preorder_payment_status, preorder_amount)),
+        (
+            "Preorder",
+            "Not ordered"
+            if not has_preorder
+            else _status(item.preorder_payment_method, item.preorder_payment_status, preorder_amount),
+        ),
     ]
     if has_preorder and item.preorder_offer_code:
         payment_rows.append(("Offer applied", item.preorder_offer_code))
@@ -141,7 +153,9 @@ def build_reservation_invoice_pdf(
 
     for page_number, commands in enumerate(pages, start=1):
         commands.append("0.83 0.86 0.87 RG 0.7 w 48 53 m 547 53 l S")
-        commands.append("0.40 0.44 0.46 rg BT /F1 7 Tf 48 38 Td (DineBook reservation invoice - keep for your records) Tj ET")
+        commands.append(
+            "0.40 0.44 0.46 rg BT /F1 7 Tf 48 38 Td (DineBook reservation invoice - keep for your records) Tj ET"
+        )
         commands.append(f"0.40 0.44 0.46 rg BT /F1 7 Tf 500 38 Td (Page {page_number}/{len(pages)}) Tj ET")
     streams = ["\n".join(commands).encode("latin-1") for commands in pages]
     objects = [
@@ -151,7 +165,9 @@ def build_reservation_invoice_pdf(
     ]
     for index, stream in enumerate(streams):
         page_object = 4 + index * 2
-        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {page_object + 1} 0 R >>".encode())
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {page_object + 1} 0 R >>".encode()
+        )
         objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
     output = bytearray(b"%PDF-1.4\n")
     offsets = [0]

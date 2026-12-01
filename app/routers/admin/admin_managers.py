@@ -27,12 +27,19 @@ router = APIRouter(
 
 @router.get("/requests")
 def get_manager_requests(
-    admin: User = Depends(current_admin), db: Session = Depends(get_db),
-    page: int | None = Query(None, ge=1), page_size: int = Query(10, ge=1, le=100),
-    search: str = "", status: str = "ALL",
+    admin: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+    page: int | None = Query(None, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    search: str = "",
+    status: str = "ALL",
     sort: str = Query("newest", pattern="^(newest|oldest)$"),
 ):
-    query = db.query(User, Restaurant).join(Restaurant, Restaurant.manager_id == User.id).filter(User.role == UserRole.MANAGER)
+    query = (
+        db.query(User, Restaurant)
+        .join(Restaurant, Restaurant.manager_id == User.id)
+        .filter(User.role == UserRole.MANAGER)
+    )
     if not isinstance(page, int):
         requests = query.order_by(Restaurant.created_at.asc()).all()
     else:
@@ -54,8 +61,21 @@ def get_manager_requests(
             query = query.filter(Restaurant.status == status)
         if search.strip():
             needle = f"%{search.strip()}%"
-            query = query.filter(or_(*(column.ilike(needle) for column in (
-                cast(User.id, String), User.name, User.email, Restaurant.name, Restaurant.city, Restaurant.cuisine_type))))
+            query = query.filter(
+                or_(
+                    *(
+                        column.ilike(needle)
+                        for column in (
+                            cast(User.id, String),
+                            User.name,
+                            User.email,
+                            Restaurant.name,
+                            Restaurant.city,
+                            Restaurant.cuisine_type,
+                        )
+                    )
+                )
+            )
         total = query.count()
         ordering = User.created_at.asc() if sort == "oldest" else User.created_at.desc()
         requests = query.order_by(ordering, User.id).offset((page - 1) * page_size).limit(page_size).all()
@@ -83,6 +103,7 @@ def get_manager_requests(
         return items
     return {"items": items, "total": total, "page": page, "page_size": page_size, "status_counts": counts}
 
+
 @router.get("/requests/{manager_id}", response_model=dict)
 def get_manager_request_details(
     manager_id: uuid.UUID,
@@ -104,11 +125,7 @@ def get_manager_request_details(
             detail="Manager request not found.",
         )
 
-    restaurant = (
-        db.query(Restaurant)
-        .filter(Restaurant.manager_id == manager.id)
-        .first()
-    )
+    restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
 
     if restaurant is None:
         raise HTTPException(
@@ -139,7 +156,6 @@ def get_manager_request_details(
         "is_active": manager.is_active,
         "email_verified": manager.email_verified,
         "created_at": manager.created_at,
-
         "restaurant": {
             "id": str(restaurant.id),
             "name": restaurant.name,
@@ -154,7 +170,6 @@ def get_manager_request_details(
             "status": restaurant.status.value,
             "created_at": restaurant.created_at,
         },
-
         "documents": [
             {
                 "id": str(document.id),
@@ -165,22 +180,13 @@ def get_manager_request_details(
             }
             for document in documents
         ],
-
         "hours": [
             {
                 "id": str(hour.id),
                 "day_of_week": hour.day_of_week,
                 "enabled": hour.enabled,
-                "open_time": (
-                    hour.open_time.strftime("%H:%M")
-                    if hour.open_time
-                    else None
-                ),
-                "close_time": (
-                    hour.close_time.strftime("%H:%M")
-                    if hour.close_time
-                    else None
-                ),
+                "open_time": (hour.open_time.strftime("%H:%M") if hour.open_time else None),
+                "close_time": (hour.close_time.strftime("%H:%M") if hour.close_time else None),
             }
             for hour in hours
         ],
@@ -194,11 +200,7 @@ def preview_manager_document(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> Response:
-    restaurant = (
-        db.query(Restaurant)
-        .filter(Restaurant.manager_id == manager_id)
-        .first()
-    )
+    restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager_id).first()
     if restaurant is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -223,10 +225,7 @@ def preview_manager_document(
     cloudinary_host = parsed_url.hostname or ""
     if (
         parsed_url.scheme not in {"http", "https"}
-        or not (
-            cloudinary_host == "cloudinary.com"
-            or cloudinary_host.endswith(".cloudinary.com")
-        )
+        or not (cloudinary_host == "cloudinary.com" or cloudinary_host.endswith(".cloudinary.com"))
         or parsed_url.username
         or parsed_url.password
     ):
@@ -239,7 +238,7 @@ def preview_manager_document(
         # Cloudinary secure URLs are HTTPS. Normalize older HTTP URLs to avoid
         # forwarding an insecure request from the admin preview endpoint.
         preview_url = parsed_url._replace(scheme="https").geturl()
-        with urlopen(preview_url, timeout=20) as upstream:
+        with urlopen(preview_url, timeout=20) as upstream:  # noqa: S310 - https Cloudinary host checked above  # nosec B310
             content = upstream.read()
     except (URLError, TimeoutError, OSError):
         raise HTTPException(
@@ -261,6 +260,7 @@ def preview_manager_document(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
 
 @router.patch("/{manager_id}/approve", response_model=dict)
 def approve_manager(
@@ -299,10 +299,19 @@ def approve_manager(
     manager.is_active = True
     restaurant.status = RestaurantStatus.APPROVED
 
-    create_notification(db, manager, notification_type=NotificationType.RESTAURANT_APPROVED, category=NotificationCategory.APPROVAL,
-        title="Restaurant application approved", message=f"{restaurant.name} is approved and ready to manage.",
-        restaurant_id=restaurant.id, entity_type="restaurant", entity_id=restaurant.id,
-        action_url="/manager/dashboard", dedupe_key=f"restaurant:{restaurant.id}:approved")
+    create_notification(
+        db,
+        manager,
+        notification_type=NotificationType.RESTAURANT_APPROVED,
+        category=NotificationCategory.APPROVAL,
+        title="Restaurant application approved",
+        message=f"{restaurant.name} is approved and ready to manage.",
+        restaurant_id=restaurant.id,
+        entity_type="restaurant",
+        entity_id=restaurant.id,
+        action_url="/manager/dashboard",
+        dedupe_key=f"restaurant:{restaurant.id}:approved",
+    )
 
     db.commit()
     db.refresh(manager)
@@ -361,10 +370,20 @@ def reject_manager(
     manager.is_active = False
     restaurant.status = RestaurantStatus.REJECTED
 
-    create_notification(db, manager, notification_type=NotificationType.RESTAURANT_REJECTED, category=NotificationCategory.APPROVAL,
-        title="Restaurant application update", message="Your restaurant application was not approved.",
-        restaurant_id=restaurant.id, entity_type="restaurant", entity_id=restaurant.id,
-        action_url="/manager/pending", priority=NotificationPriority.HIGH, dedupe_key=f"restaurant:{restaurant.id}:rejected")
+    create_notification(
+        db,
+        manager,
+        notification_type=NotificationType.RESTAURANT_REJECTED,
+        category=NotificationCategory.APPROVAL,
+        title="Restaurant application update",
+        message="Your restaurant application was not approved.",
+        restaurant_id=restaurant.id,
+        entity_type="restaurant",
+        entity_id=restaurant.id,
+        action_url="/manager/pending",
+        priority=NotificationPriority.HIGH,
+        dedupe_key=f"restaurant:{restaurant.id}:rejected",
+    )
 
     db.commit()
     db.refresh(manager)

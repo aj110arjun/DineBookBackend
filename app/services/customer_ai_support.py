@@ -1,4 +1,5 @@
 """Bounded intent routing and retrieval; live facts are never model-generated."""
+
 import json
 import re
 from datetime import date, datetime, time, timedelta, timezone
@@ -161,7 +162,9 @@ def simple_plan(payload, previous):
         plan.start = time(int(match[1]) % 12 + (12 if match[3] == "pm" else 0), int(match[2] or 0))
     elif clock and int(clock[1]) < 24 and int(clock[2]) < 60:
         plan.start = time(int(clock[1]), int(clock[2]))
-    guests = re.search(r"(?:for|guests?|people|persons?)\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:guests?|people|persons?)", value)
+    guests = re.search(
+        r"(?:for|guests?|people|persons?)\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:guests?|people|persons?)", value
+    )
     if guests and 1 <= int(guests[1] or guests[2]) <= 16:
         plan.guests = int(guests[1] or guests[2])
     location = re.search(r"\b(?:in|near)\s+([\w -]{2,60})", value)
@@ -228,11 +231,7 @@ async def route_plan(payload, previous, history, knowledge, language):
             if candidate and str(candidate) not in allowed_ids and candidate != payload.restaurant_id:
                 setattr(parsed, key, getattr(plan, key))
         validated_plan = AIPlan.model_validate(parsed.model_dump())
-        faq_answer = (
-            response.faq_answer
-            if validated_plan.action == "faq" and knowledge
-            else None
-        )
+        faq_answer = response.faq_answer if validated_plan.action == "faq" and knowledge else None
         return validated_plan, False, faq_answer
     except (OllamaServiceError, ValidationError):
         return plan, True, None
@@ -240,11 +239,7 @@ async def route_plan(payload, previous, history, knowledge, language):
 
 def retrieve_knowledge(bind, message, language):
     query = message.casefold()
-    query += " " + " ".join(
-        expansion
-        for phrase, expansion in FAQ_QUERY_EXPANSIONS.items()
-        if phrase in query
-    )
+    query += " " + " ".join(expansion for phrase, expansion in FAQ_QUERY_EXPANSIONS.items() if phrase in query)
     query_terms = set(re.findall(r"[\w]+", query, re.UNICODE))
     with Session(bind, autoflush=False) as db:
         if db.get_bind().dialect.name == "postgresql":
@@ -260,15 +255,9 @@ def retrieve_knowledge(bind, message, language):
         title_terms = set(re.findall(r"[\w]+", title.casefold(), re.UNICODE))
         content = " ".join([*keywords, title, body]).casefold()
         content_terms = set(re.findall(r"[\w]+", content, re.UNICODE))
-        keyword_score = sum(
-            3 for keyword in keywords if keyword and keyword in query
-        )
+        keyword_score = sum(3 for keyword in keywords if keyword and keyword in query)
         title_score = sum(2 for term in query_terms if term in title_terms)
-        content_score = sum(
-            1
-            for term in query_terms
-            if len(term) > 2 and term in content_terms
-        )
+        content_score = sum(1 for term in query_terms if len(term) > 2 and term in content_terms)
         score = keyword_score + title_score + content_score
         if score:
             ranked.append(
@@ -303,10 +292,7 @@ def read_answer(bind, user_id, plan, language, knowledge, faq_answer, limited=Fa
                 result.reply = faq_answer.strip() or COPY[language]["fallback"]
             else:
                 result.reply = (
-                    "\n\n".join(
-                        document["body"].get(language, document["body"]["en"])
-                        for document in relevant
-                    )
+                    "\n\n".join(document["body"].get(language, document["body"]["en"]) for document in relevant)
                     or COPY[language]["fallback"]
                 )
         else:
@@ -321,7 +307,9 @@ def read_answer(bind, user_id, plan, language, knowledge, faq_answer, limited=Fa
                 try:
                     result.cards = tools.execute(plan)
                     key = "available" if plan.action == "availability" else plan.action
-                    result.reply = COPY[language].get(key, COPY[language]["records"]) if result.cards else COPY[language]["empty"]
+                    result.reply = (
+                        COPY[language].get(key, COPY[language]["records"]) if result.cards else COPY[language]["empty"]
+                    )
                 except HTTPException as exc:
                     if exc.status_code == 404:
                         result.reply = COPY[language]["not_found"]
@@ -357,9 +345,7 @@ def read_answer(bind, user_id, plan, language, knowledge, faq_answer, limited=Fa
 
 async def answer_customer(bind, user_id, payload, state):
     language = detect_language(payload.message, payload.language, state["language"])
-    knowledge = await run_in_threadpool(
-        retrieve_knowledge, bind, payload.message, language
-    )
+    knowledge = await run_in_threadpool(retrieve_knowledge, bind, payload.message, language)
     plan, limited, faq_answer = await route_plan(
         payload,
         state["previous"],

@@ -1,4 +1,5 @@
 """Kitchen-only projections; customer identities and payment data are excluded."""
+
 from datetime import date, datetime
 from enum import Enum
 from typing import Literal

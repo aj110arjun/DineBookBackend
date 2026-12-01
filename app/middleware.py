@@ -49,9 +49,7 @@ def rate_limit_for(path: str, method: str) -> RateLimit | None:
         if path.endswith("/forgot-password") or path.endswith("/reset-password"):
             return RateLimit("auth-recovery", 6)
         return RateLimit("auth-write", 20)
-    if method in BODY_METHODS and (
-        "/payment/" in path or "/topups" in path or path == "/api/customer/reservations"
-    ):
+    if method in BODY_METHODS and ("/payment/" in path or "/topups" in path or path == "/api/customer/reservations"):
         return RateLimit("booking-payment", 30)
     if path == "/api/customer/restaurants/nearby" and method == "POST":
         return RateLimit("restaurant-search", 120)
@@ -70,16 +68,21 @@ def _client_address(request: Request) -> str:
 
 def _increment_bucket(bucket_key: str, window_start: int) -> int:
     with SessionLocal() as db:
-        statement = insert(RateLimitBucket).values(
-            bucket_key=bucket_key,
-            window_start=window_start,
-            request_count=1,
-        ).on_conflict_do_update(
-            index_elements=[RateLimitBucket.bucket_key, RateLimitBucket.window_start],
-            set_={"request_count": RateLimitBucket.request_count + 1},
-        ).returning(RateLimitBucket.request_count)
+        statement = (
+            insert(RateLimitBucket)
+            .values(
+                bucket_key=bucket_key,
+                window_start=window_start,
+                request_count=1,
+            )
+            .on_conflict_do_update(
+                index_elements=[RateLimitBucket.bucket_key, RateLimitBucket.window_start],
+                set_={"request_count": RateLimitBucket.request_count + 1},
+            )
+            .returning(RateLimitBucket.request_count)
+        )
         count = db.execute(statement).scalar_one()
-        if random.randrange(600) == 0:
+        if random.randrange(600) == 0:  # noqa: S311 - sampling, not security  # nosec B311
             db.execute(delete(RateLimitBucket).where(RateLimitBucket.window_start < window_start - 86_400))
         db.commit()
         return count
@@ -91,14 +94,19 @@ def _route_name(scope: dict) -> str:
 
 
 def _write_request_log(request_id: str, method: str, route: str, status_code: int, duration_ms: float) -> None:
-    logger.info(json.dumps({
-        "event": "http_request",
-        "request_id": request_id,
-        "method": method,
-        "route": route,
-        "status_code": status_code,
-        "duration_ms": round(duration_ms, 2),
-    }, separators=(",", ":")))
+    logger.info(
+        json.dumps(
+            {
+                "event": "http_request",
+                "request_id": request_id,
+                "method": method,
+                "route": route,
+                "status_code": status_code,
+                "duration_ms": round(duration_ms, 2),
+            },
+            separators=(",", ":"),
+        )
+    )
 
 
 class RequestGuardMiddleware:
@@ -178,22 +186,32 @@ class RequestGuardMiddleware:
 
         if method in BODY_METHODS:
             content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-            body_limit = settings.max_request_body_bytes if content_type == "multipart/form-data" else settings.max_json_body_bytes
+            body_limit = (
+                settings.max_request_body_bytes
+                if content_type == "multipart/form-data"
+                else settings.max_json_body_bytes
+            )
             content_length = request.headers.get("content-length")
             if content_length is not None:
                 try:
                     declared_size = int(content_length)
                 except ValueError:
                     await reject(400, "Invalid Content-Length header.")
-                    _write_request_log(request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000)
+                    _write_request_log(
+                        request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000
+                    )
                     return
                 if declared_size < 0:
                     await reject(400, "Invalid Content-Length header.")
-                    _write_request_log(request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000)
+                    _write_request_log(
+                        request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000
+                    )
                     return
                 if declared_size > body_limit:
                     await reject(413, "Request body is too large.")
-                    _write_request_log(request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000)
+                    _write_request_log(
+                        request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000
+                    )
                     return
 
             body_parts: list[bytes] = []
@@ -210,7 +228,9 @@ class RequestGuardMiddleware:
                 received_size += len(part)
                 if received_size > body_limit:
                     await reject(413, "Request body is too large.")
-                    _write_request_log(request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000)
+                    _write_request_log(
+                        request_id, method, "unmatched", status_code, (time.perf_counter() - started) * 1000
+                    )
                     return
                 body_parts.append(part)
                 if not message.get("more_body", False):
@@ -235,18 +255,21 @@ class RequestGuardMiddleware:
         async def rate_limit_headers_send(message):
             if message["type"] == "http.response.start" and settings.rate_limit_enabled and limit is not None:
                 headers = list(message.get("headers", []))
-                headers.extend([
-                    (b"x-ratelimit-limit", str(limit.limit).encode()),
-                    (b"x-ratelimit-remaining", str(max(0, limit.limit - count)).encode()),
-                ])
+                headers.extend(
+                    [
+                        (b"x-ratelimit-limit", str(limit.limit).encode()),
+                        (b"x-ratelimit-remaining", str(max(0, limit.limit - count)).encode()),
+                    ]
+                )
                 message["headers"] = headers
             await tracked_send(message)
 
         try:
             await self.app(scope, receive_for_app, rate_limit_headers_send)
         except Exception:
-            duration_ms = (time.perf_counter() - started) * 1000
-            logger.exception("Unhandled API error. request_id=%s method=%s route=%s", request_id, method, _route_name(scope))
+            logger.exception(
+                "Unhandled API error. request_id=%s method=%s route=%s", request_id, method, _route_name(scope)
+            )
             if response_started:
                 raise
             if path.startswith("/api/"):
@@ -254,4 +277,6 @@ class RequestGuardMiddleware:
             else:
                 raise
         finally:
-            _write_request_log(request_id, method, _route_name(scope), status_code, (time.perf_counter() - started) * 1000)
+            _write_request_log(
+                request_id, method, _route_name(scope), status_code, (time.perf_counter() - started) * 1000
+            )

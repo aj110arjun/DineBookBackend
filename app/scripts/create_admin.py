@@ -30,9 +30,7 @@ def main() -> int:
 
     with SessionLocal() as db:
         try:
-            result = create_admin_account(
-                db, name=args.name, email=args.email, password=password
-            )
+            result = create_admin_account(db, name=args.name, email=args.email, password=password)
         except ValidationError as exc:
             # Pydantic's errors identify invalid fields but never echo values.
             for error in exc.errors():

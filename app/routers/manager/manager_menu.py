@@ -1,3 +1,4 @@
+import logging
 import uuid
 from decimal import Decimal
 from datetime import datetime, timezone
@@ -16,6 +17,7 @@ from app.models.user import User
 from app.routers.auth.manager_auth import current_manager
 from app.core.config import settings
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/manager/menu", tags=["manager menu"])
 MAX_MENU_IMAGE_SIZE = settings.max_image_upload_size_mb * 1024 * 1024  # Convert MB to bytes
 ALLOWED_MENU_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -34,7 +36,9 @@ class CategoryPayload(BaseModel):
         if not value:
             raise ValueError("Category name is required.")
         if any(not (character.isalnum() or character.isspace() or character in "'-.") for character in value):
-            raise ValueError("Category name may only contain letters, numbers, spaces, apostrophes, hyphens, and periods.")
+            raise ValueError(
+                "Category name may only contain letters, numbers, spaces, apostrophes, hyphens, and periods."
+            )
         return value
 
 
@@ -64,8 +68,11 @@ def owned_restaurant(manager: User, db: Session) -> Restaurant:
 
 def category_dict(category: Category, include_food: bool = False, restaurant_name: str | None = None) -> dict:
     result = {
-        "id": str(category.id), "restaurant_id": str(category.restaurant_id), "name": category.name,
-        "description": category.description, "display_order": category.display_order,
+        "id": str(category.id),
+        "restaurant_id": str(category.restaurant_id),
+        "name": category.name,
+        "description": category.description,
+        "display_order": category.display_order,
         "is_active": category.is_active,
     }
     if include_food:
@@ -75,12 +82,20 @@ def category_dict(category: Category, include_food: bool = False, restaurant_nam
 
 def food_dict(food: Food, restaurant_name: str | None = None) -> dict:
     return {
-        "id": str(food.id), "restaurant_id": str(food.restaurant_id), "category_id": str(food.category_id),
-        "name": food.name, "description": food.description, "is_available": food.is_available,
+        "id": str(food.id),
+        "restaurant_id": str(food.restaurant_id),
+        "category_id": str(food.category_id),
+        "name": food.name,
+        "description": food.description,
+        "is_available": food.is_available,
         "restaurant_name": restaurant_name,
         "image_url": food.image.image_url if food.image else None,
         "image_id": str(food.image.id) if food.image else None,
-        "variants": [{"id": str(item.id), "name": item.name, "price": float(item.price), "is_available": item.is_available} for item in food.variants if item.deleted_at is None],
+        "variants": [
+            {"id": str(item.id), "name": item.name, "price": float(item.price), "is_available": item.is_available}
+            for item in food.variants
+            if item.deleted_at is None
+        ],
     }
 
 
@@ -99,14 +114,22 @@ class VariantPayload(BaseModel):
 
 
 def owned_food(food_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> Food:
-    food = db.query(Food).filter(Food.id == food_id, Food.restaurant_id == restaurant_id, Food.deleted_at.is_(None)).first()
+    food = (
+        db.query(Food)
+        .filter(Food.id == food_id, Food.restaurant_id == restaurant_id, Food.deleted_at.is_(None))
+        .first()
+    )
     if food is None:
         raise HTTPException(status_code=404, detail="Menu item not found.")
     return food
 
 
 def owned_category(category_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> Category:
-    category = db.query(Category).filter(Category.id == category_id, Category.restaurant_id == restaurant_id, Category.deleted_at.is_(None)).first()
+    category = (
+        db.query(Category)
+        .filter(Category.id == category_id, Category.restaurant_id == restaurant_id, Category.deleted_at.is_(None))
+        .first()
+    )
     if category is None:
         raise HTTPException(status_code=404, detail="Menu category not found.")
     return category
@@ -118,7 +141,11 @@ def apply_food_payload(food: Food, payload: FoodPayload) -> None:
 
 
 @router.get("")
-def list_menu(search: str = Query(default="", max_length=100), manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> list[dict]:
+def list_menu(
+    search: str = Query(default="", max_length=100),
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
+) -> list[dict]:
     restaurant = owned_restaurant(manager, db)
     search_value = " ".join(search.split())
     matching_food_ids = None
@@ -126,10 +153,13 @@ def list_menu(search: str = Query(default="", max_length=100), manager: User = D
         escaped = search_value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         term = f"%{escaped}%"
         matching_food_ids = {
-            row[0] for row in db.query(Food.id).outerjoin(
+            row[0]
+            for row in db.query(Food.id)
+            .outerjoin(
                 FoodVariant,
                 and_(FoodVariant.food_id == Food.id, FoodVariant.deleted_at.is_(None)),
-            ).filter(
+            )
+            .filter(
                 Food.restaurant_id == restaurant.id,
                 Food.deleted_at.is_(None),
                 or_(
@@ -137,11 +167,19 @@ def list_menu(search: str = Query(default="", max_length=100), manager: User = D
                     Food.description.ilike(term, escape="\\"),
                     FoodVariant.name.ilike(term, escape="\\"),
                 ),
-            ).distinct().all()
+            )
+            .distinct()
+            .all()
         }
     categories = (
-        db.query(Category).options(selectinload(Category.foods).selectinload(Food.variants), selectinload(Category.foods).selectinload(Food.image))
-        .filter(Category.restaurant_id == restaurant.id, Category.deleted_at.is_(None)).order_by(Category.display_order, Category.name).all()
+        db.query(Category)
+        .options(
+            selectinload(Category.foods).selectinload(Food.variants),
+            selectinload(Category.foods).selectinload(Food.image),
+        )
+        .filter(Category.restaurant_id == restaurant.id, Category.deleted_at.is_(None))
+        .order_by(Category.display_order, Category.name)
+        .all()
     )
     result = []
     for category in categories:
@@ -155,7 +193,9 @@ def list_menu(search: str = Query(default="", max_length=100), manager: User = D
 
 
 @router.post("/categories", status_code=status.HTTP_201_CREATED)
-def create_category(payload: CategoryPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+def create_category(
+    payload: CategoryPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict:
     restaurant = owned_restaurant(manager, db)
     category = Category(restaurant_id=restaurant.id, **payload.model_dump())
     db.add(category)
@@ -169,7 +209,12 @@ def create_category(payload: CategoryPayload, manager: User = Depends(current_ma
 
 
 @router.patch("/categories/{category_id}")
-def update_category(category_id: uuid.UUID, payload: CategoryPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+def update_category(
+    category_id: uuid.UUID,
+    payload: CategoryPayload,
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
+) -> dict:
     restaurant = owned_restaurant(manager, db)
     category = owned_category(category_id, restaurant.id, db)
     for key, value in payload.model_dump().items():
@@ -184,9 +229,16 @@ def update_category(category_id: uuid.UUID, payload: CategoryPayload, manager: U
 
 
 @router.delete("/categories/{category_id}")
-def delete_category(category_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict[str, str]:
+def delete_category(
+    category_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict[str, str]:
     restaurant = owned_restaurant(manager, db)
-    category = db.query(Category).options(selectinload(Category.foods)).filter(Category.id == category_id, Category.restaurant_id == restaurant.id, Category.deleted_at.is_(None)).first()
+    category = (
+        db.query(Category)
+        .options(selectinload(Category.foods))
+        .filter(Category.id == category_id, Category.restaurant_id == restaurant.id, Category.deleted_at.is_(None))
+        .first()
+    )
     if category is None:
         raise HTTPException(status_code=404, detail="Menu category not found.")
     deleted_at = datetime.now(timezone.utc)
@@ -201,7 +253,8 @@ def delete_category(category_id: uuid.UUID, manager: User = Depends(current_mana
 @router.post("/food", status_code=status.HTTP_201_CREATED)
 def create_food(
     payload: str = Form(...),
-    manager: User = Depends(current_manager), db: Session = Depends(get_db),
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
 ) -> dict:
     restaurant = owned_restaurant(manager, db)
     try:
@@ -223,8 +276,10 @@ def create_food(
 
 @router.patch("/food/{food_id}")
 def update_food(
-    food_id: uuid.UUID, payload: str = Form(...),
-    manager: User = Depends(current_manager), db: Session = Depends(get_db),
+    food_id: uuid.UUID,
+    payload: str = Form(...),
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
 ) -> dict:
     restaurant = owned_restaurant(manager, db)
     try:
@@ -232,7 +287,11 @@ def update_food(
     except Exception as exc:
         raise HTTPException(status_code=422, detail="Invalid dish details.") from exc
     owned_category(data.category_id, restaurant.id, db)
-    food = db.query(Food).filter(Food.id == food_id, Food.restaurant_id == restaurant.id, Food.deleted_at.is_(None)).first()
+    food = (
+        db.query(Food)
+        .filter(Food.id == food_id, Food.restaurant_id == restaurant.id, Food.deleted_at.is_(None))
+        .first()
+    )
     if food is None:
         raise HTTPException(status_code=404, detail="Menu item not found.")
     apply_food_payload(food, data)
@@ -246,7 +305,9 @@ def update_food(
 
 
 @router.delete("/food/{food_id}")
-def delete_food(food_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict[str, str]:
+def delete_food(
+    food_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict[str, str]:
     restaurant = owned_restaurant(manager, db)
     food = db.query(Food).filter(Food.id == food_id, Food.restaurant_id == restaurant.id).first()
     if food is None:
@@ -257,34 +318,62 @@ def delete_food(food_id: uuid.UUID, manager: User = Depends(current_manager), db
 
 
 @router.post("/food/{food_id}/variants", status_code=status.HTTP_201_CREATED)
-def create_variant(food_id: uuid.UUID, payload: VariantPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+def create_variant(
+    food_id: uuid.UUID, payload: VariantPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict:
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     variant = FoodVariant(food_id=food.id, **payload.model_dump())
     db.add(variant)
     db.commit()
     db.refresh(variant)
-    return {"id": str(variant.id), "name": variant.name, "price": float(variant.price), "is_available": variant.is_available}
+    return {
+        "id": str(variant.id),
+        "name": variant.name,
+        "price": float(variant.price),
+        "is_available": variant.is_available,
+    }
 
 
 @router.patch("/food/{food_id}/variants/{variant_id}")
-def update_variant(food_id: uuid.UUID, variant_id: uuid.UUID, payload: VariantPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+def update_variant(
+    food_id: uuid.UUID,
+    variant_id: uuid.UUID,
+    payload: VariantPayload,
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
+) -> dict:
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
-    variant = db.query(FoodVariant).filter(FoodVariant.id == variant_id, FoodVariant.food_id == food.id, FoodVariant.deleted_at.is_(None)).first()
+    variant = (
+        db.query(FoodVariant)
+        .filter(FoodVariant.id == variant_id, FoodVariant.food_id == food.id, FoodVariant.deleted_at.is_(None))
+        .first()
+    )
     if variant is None:
         raise HTTPException(status_code=404, detail="Menu variant not found.")
     for key, value in payload.model_dump().items():
         setattr(variant, key, value)
     db.commit()
-    return {"id": str(variant.id), "name": variant.name, "price": float(variant.price), "is_available": variant.is_available}
+    return {
+        "id": str(variant.id),
+        "name": variant.name,
+        "price": float(variant.price),
+        "is_available": variant.is_available,
+    }
 
 
 @router.delete("/food/{food_id}/variants/{variant_id}")
-def delete_variant(food_id: uuid.UUID, variant_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict[str, str]:
+def delete_variant(
+    food_id: uuid.UUID, variant_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict[str, str]:
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
-    variant = db.query(FoodVariant).filter(FoodVariant.id == variant_id, FoodVariant.food_id == food.id, FoodVariant.deleted_at.is_(None)).first()
+    variant = (
+        db.query(FoodVariant)
+        .filter(FoodVariant.id == variant_id, FoodVariant.food_id == food.id, FoodVariant.deleted_at.is_(None))
+        .first()
+    )
     if variant is None:
         raise HTTPException(status_code=404, detail="Menu variant not found.")
     variant.deleted_at = datetime.now(timezone.utc)
@@ -293,7 +382,12 @@ def delete_variant(food_id: uuid.UUID, variant_id: uuid.UUID, manager: User = De
 
 
 @router.post("/food/{food_id}/images", status_code=status.HTTP_201_CREATED)
-async def upload_food_image(food_id: uuid.UUID, image: UploadFile = File(...), manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+async def upload_food_image(
+    food_id: uuid.UUID,
+    image: UploadFile = File(...),
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
+) -> dict:
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     if image.content_type not in ALLOWED_MENU_IMAGE_TYPES:
@@ -314,7 +408,9 @@ async def upload_food_image(food_id: uuid.UUID, image: UploadFile = File(...), m
     new_public_id = None
     old_public_id = existing.public_id if existing else None
     try:
-        result = upload_file(content, folder=f"dinebook/restaurants/{restaurant.id}/menu/{food.id}", resource_type="image")
+        result = upload_file(
+            content, folder=f"dinebook/restaurants/{restaurant.id}/menu/{food.id}", resource_type="image"
+        )
         new_public_id, secure_url = result.get("public_id"), result.get("secure_url")
         if not new_public_id or not secure_url:
             raise RuntimeError("Image provider did not return a public ID and URL.")
@@ -335,18 +431,20 @@ async def upload_food_image(food_id: uuid.UUID, image: UploadFile = File(...), m
             try:
                 delete_file(new_public_id)
             except Exception:
-                pass
+                logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
         raise HTTPException(status_code=502, detail="Unable to store this dish image.") from exc
     if old_public_id and old_public_id != new_public_id:
         try:
             delete_file(old_public_id, resource_type="image")
         except Exception:
-            pass
+            logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
     return {"id": str(item.id), "image_url": item.image_url}
 
 
 @router.delete("/food/{food_id}/images/{image_id}")
-def delete_food_image(food_id: uuid.UUID, image_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict[str, str]:
+def delete_food_image(
+    food_id: uuid.UUID, image_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict[str, str]:
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     image = db.query(FoodImage).filter(FoodImage.id == image_id, FoodImage.food_item_id == food.id).first()
@@ -359,5 +457,5 @@ def delete_food_image(food_id: uuid.UUID, image_id: uuid.UUID, manager: User = D
         try:
             delete_file(public_id, resource_type="image")
         except Exception:
-            pass
+            logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
     return {"message": "Dish image deleted."}

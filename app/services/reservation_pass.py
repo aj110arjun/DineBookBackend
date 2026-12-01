@@ -1,4 +1,5 @@
 """Render the downloadable reservation pass for confirmation emails."""
+
 from io import BytesIO
 from decimal import Decimal
 import json
@@ -46,13 +47,30 @@ def build_reservation_pass_png(item, restaurant, customer, tables, reservation_c
     has_preorder = item.fulfillment_type == ReservationFulfillmentType.PREORDER and bool(item.preorder_items)
     rows = [
         ("Reservation code", reservation_code, True),
-        ("Date and time", f"{item.reservation_date.strftime('%d %B %Y')} · {item.start_time.strftime('%I:%M %p').lstrip('0')}", False),
+        (
+            "Date and time",
+            f"{item.reservation_date.strftime('%d %B %Y')} · {item.start_time.strftime('%I:%M %p').lstrip('0')}",
+            False,
+        ),
         ("Guests", item.number_of_guests, False),
-        ("Table", ", ".join(f"{table.floor.floor_name if table.floor else 'Dining area'} · {table.table_number}" for table in tables) or "Assignment pending", False),
+        (
+            "Table",
+            ", ".join(
+                f"{table.floor.floor_name if table.floor else 'Dining area'} · {table.table_number}" for table in tables
+            )
+            or "Assignment pending",
+            False,
+        ),
         ("Reservation fee", _money(item.fee_amount), True),
         ("Reservation payment", _status(item.payment_method, item.payment_status, item.fee_amount), True),
         ("Preorder", _money(item.preorder_total) if has_preorder else "Not ordered", False),
-        ("Preorder payment", _status(item.preorder_payment_method, item.preorder_payment_status, Decimal(str(item.preorder_total or 0))) if has_preorder else "Not ordered", True),
+        (
+            "Preorder payment",
+            _status(item.preorder_payment_method, item.preorder_payment_status, Decimal(str(item.preorder_total or 0)))
+            if has_preorder
+            else "Not ordered",
+            True,
+        ),
     ]
     for index, (label, value, bold) in enumerate(rows):
         y = 558 + index * 27

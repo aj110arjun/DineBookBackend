@@ -7,9 +7,17 @@ from app.db.database import get_db
 from app.models.user import User
 from app.routers.auth.admin_auth import current_admin
 from app.schemas.admin_dashboard import (
-    ActivityPage, ActivityQuery, AdminDashboardResponse, AdminPeriodQuery,
-    CustomerAnalytics, OrderAnalytics, PaymentAnalytics, ReservationAnalytics,
-    RestaurantPage, RestaurantQuery, RevenueAnalytics,
+    ActivityPage,
+    ActivityQuery,
+    AdminDashboardResponse,
+    AdminPeriodQuery,
+    CustomerAnalytics,
+    OrderAnalytics,
+    PaymentAnalytics,
+    ReservationAnalytics,
+    RestaurantPage,
+    RestaurantQuery,
+    RevenueAnalytics,
 )
 from app.services import admin_dashboard as analytics
 

@@ -1,4 +1,5 @@
 """Commission settlement, performed in the caller's payment transaction."""
+
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -24,18 +25,31 @@ def money(value) -> Decimal:
 def settings_row(db: Session) -> PlatformRevenueSettings:
     """Initialize and lock the shared rate, including on the first payment."""
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
-    db.execute(insert(PlatformRevenueSettings).values(
-        id=1, commission_percent=Decimal("10.00"), updated_at=datetime.now(timezone.utc),
-    ).on_conflict_do_nothing(index_elements=["id"]))
-    return db.query(PlatformRevenueSettings).filter(
-        PlatformRevenueSettings.id == 1
-    ).populate_existing().with_for_update().one()
+    db.execute(
+        insert(PlatformRevenueSettings)
+        .values(
+            id=1,
+            commission_percent=Decimal("10.00"),
+            updated_at=datetime.now(timezone.utc),
+        )
+        .on_conflict_do_nothing(index_elements=["id"])
+    )
+    return (
+        db.query(PlatformRevenueSettings)
+        .filter(PlatformRevenueSettings.id == 1)
+        .populate_existing()
+        .with_for_update()
+        .one()
+    )
 
 
 def recipient_admin(db: Session) -> User | None:
-    return db.query(User).filter(
-        User.role == UserRole.ADMIN, User.is_active.is_(True)
-    ).order_by(User.created_at.asc(), User.id.asc()).first()
+    return (
+        db.query(User)
+        .filter(User.role == UserRole.ADMIN, User.is_active.is_(True))
+        .order_by(User.created_at.asc(), User.id.asc())
+        .first()
+    )
 
 
 def locked_wallets(db: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, WalletAccount]:
@@ -43,9 +57,15 @@ def locked_wallets(db: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, Wa
     ids = sorted(set(user_ids), key=str)
     # Serialize creation of missing accounts as well as balance updates.
     db.query(User.id).filter(User.id.in_(ids)).order_by(User.id).with_for_update().all()
-    accounts = {row.user_id: row for row in db.query(WalletAccount).filter(
-        WalletAccount.user_id.in_(ids)
-    ).order_by(WalletAccount.user_id).populate_existing().with_for_update().all()}
+    accounts = {
+        row.user_id: row
+        for row in db.query(WalletAccount)
+        .filter(WalletAccount.user_id.in_(ids))
+        .order_by(WalletAccount.user_id)
+        .populate_existing()
+        .with_for_update()
+        .all()
+    }
     for user_id in ids:
         if user_id not in accounts:
             accounts[user_id] = WalletAccount(user_id=user_id, balance=Decimal("0.00"))
@@ -54,15 +74,18 @@ def locked_wallets(db: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, Wa
     return accounts
 
 
-def record_wallet_entry(db: Session, account: WalletAccount, amount: Decimal,
-                        description: str, reference: str) -> None:
+def record_wallet_entry(db: Session, account: WalletAccount, amount: Decimal, description: str, reference: str) -> None:
     amount = money(amount)
     if amount == 0:
         return
     account.balance = money(account.balance) + amount
-    transaction = WalletTransaction(user_id=account.user_id, amount=amount,
+    transaction = WalletTransaction(
+        user_id=account.user_id,
+        amount=amount,
         transaction_type=WalletTransactionType.CREDIT if amount > 0 else WalletTransactionType.DEBIT,
-        description=description, reference=reference)
+        description=description,
+        reference=reference,
+    )
     db.add(transaction)
     notify_wallet_transaction(db, transaction)
 
@@ -77,9 +100,12 @@ def settle_payment_commission(db: Session, record: PlatformCommission, *, requir
     accounts = locked_wallets(db, [record.manager_id, admin.id])
     amount = money(record.commission_amount)
     if require_balance and amount > 0 and money(accounts[record.manager_id].balance) < amount:
-        raise HTTPException(status_code=409, detail=(
-            f"Add money to the manager wallet before confirming this payment. "
-            f"Commission required: {amount:.2f}."))
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Add money to the manager wallet before confirming this payment. Commission required: {amount:.2f}."
+            ),
+        )
     payout = PlatformCommissionPayout(manager_id=record.manager_id, admin_id=admin.id, amount=amount)
     db.add(payout)
     db.flush()
@@ -95,18 +121,18 @@ def reverse_payment_commission(db: Session, record: PlatformCommission) -> None:
     if record.refunded_at is not None:
         return
     if record.payout_id is not None:
-        payout = db.query(PlatformCommissionPayout).filter(
-            PlatformCommissionPayout.id == record.payout_id
-        ).one()
+        payout = db.query(PlatformCommissionPayout).filter(PlatformCommissionPayout.id == record.payout_id).one()
         accounts = locked_wallets(db, [record.manager_id, payout.admin_id])
         amount = money(record.commission_amount)
         reference = f"admin-commission-refund:{record.id}"
         # Like existing restaurant refunds, reversals may take a wallet negative.
         # A customer refund must not depend on whether earnings were spent.
-        record_wallet_entry(db, accounts[payout.admin_id], -amount,
-            "Commission reversal for customer refund", reference)
-        record_wallet_entry(db, accounts[record.manager_id], amount,
-            "Commission returned for customer refund", reference)
+        record_wallet_entry(
+            db, accounts[payout.admin_id], -amount, "Commission reversal for customer refund", reference
+        )
+        record_wallet_entry(
+            db, accounts[record.manager_id], amount, "Commission returned for customer refund", reference
+        )
     else:
         admin = recipient_admin(db)
         if admin is not None:

@@ -1,4 +1,4 @@
-import uuid
+import logging
 import secrets
 import os
 import re
@@ -6,7 +6,6 @@ from datetime import datetime, time, timedelta, timezone
 
 from fastapi import (
     APIRouter,
-    Cookie,
     Depends,
     File,
     Form,
@@ -16,7 +15,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.core.cloudinary import delete_file, upload_file
@@ -26,13 +25,12 @@ from app.core.otp import verification_code_expired
 from app.core.phone import get_restaurant_phone_error
 from app.core.security import (
     create_access_token,
-    decode_access_token,
     hash_password,
     verify_secret,
-    session_is_current,
     validate_new_password,
 )
 from app.db.database import get_db
+from app.dependencies.auth import ACCESS_COOKIE, current_manager  # noqa: F401 - re-exported
 from app.models.notifications import NotificationCategory, NotificationPriority, NotificationType
 from app.models.restaurant import Restaurant, RestaurantStatus
 from app.models.restaurant_document import (
@@ -51,6 +49,7 @@ from app.services.manager_registration_verification import (
 )
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/api/auth/manager",
     tags=["manager authentication"],
@@ -89,10 +88,13 @@ class RestaurantCoordinatesRequest(BaseModel):
 
 def send_manager_verification_email(email: str, code: str) -> None:
     send_branded_email(
-        to=email, subject="Your DineBook confirmation code", title="Confirm your email",
+        to=email,
+        subject="Your DineBook confirmation code",
+        title="Confirm your email",
         intro="Thanks for starting your restaurant manager registration. Enter this code to confirm your email address.",
         detail="This confirmation code expires in 2 minutes. If you didn’t start this registration, you can ignore this email.",
-        highlight_label="Your confirmation code", highlight_value=code,
+        highlight_label="Your confirmation code",
+        highlight_value=code,
         plain_text=f"Your DineBook confirmation code is {code}. It expires in 2 minutes.",
         error_detail="We couldn’t send the confirmation email. Please try again.",
     )
@@ -116,7 +118,9 @@ def issue_manager_verification_code(db: Session, email: str) -> None:
 def send_manager_verification(payload: ManagerEmailRequest, db: Session = Depends(get_db)) -> dict[str, str]:
     email = str(payload.email).strip().lower()
     if db.query(User.id).filter(User.email == email).first():
-        raise HTTPException(status_code=409, detail="An account with this email already exists. Sign in or use a different email.")
+        raise HTTPException(
+            status_code=409, detail="An account with this email already exists. Sign in or use a different email."
+        )
     try:
         issue_manager_verification_code(db, email)
         db.commit()
@@ -130,7 +134,9 @@ def send_manager_verification(payload: ManagerEmailRequest, db: Session = Depend
 def verify_manager_email(payload: ManagerEmailCodeRequest, db: Session = Depends(get_db)) -> dict:
     email = str(payload.email).strip().lower()
     code = payload.code
-    verification = db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).with_for_update().first()
+    verification = (
+        db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).with_for_update().first()
+    )
     now = datetime.now(timezone.utc)
     if verification is None or verification_code_expired(verification.expires_at, now):
         raise HTTPException(status_code=400, detail="That confirmation code has expired. Request a new code.")
@@ -145,7 +151,6 @@ def verify_manager_email(payload: ManagerEmailCodeRequest, db: Session = Depends
         "expires_at": expires_at,
     }
 
-ACCESS_COOKIE = "dinebook_access_token"
 
 MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
@@ -174,51 +179,6 @@ def _safe_display_filename(filename: str | None) -> str:
     base = os.path.basename((filename or "").replace("\\", "/"))
     base = re.sub(r"[\x00-\x1f\x7f]", "", base).strip()
     return base[:255] or "upload"
-
-
-def current_manager(
-    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-    db: Session = Depends(get_db),
-) -> User:
-    unauthorized = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Please sign in as a manager to continue.",
-    )
-
-    if not token:
-        raise unauthorized
-
-    try:
-        claims = decode_access_token(token)
-        subject = claims.get("sub")
-        manager_id = uuid.UUID(subject)
-
-        manager = (
-            db.query(User)
-            .filter(
-                User.id == manager_id,
-                User.role == UserRole.MANAGER,
-            )
-            .first()
-        )
-
-    except (ValueError, TypeError):
-        raise unauthorized
-
-    if (
-        manager is None
-        or manager.status != AccountStatus.ACTIVE
-        or not manager.is_active
-        or not manager.email_verified
-        or not session_is_current(claims, manager)
-    ):
-        raise unauthorized
-
-    restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
-    if restaurant is not None and restaurant.status == RestaurantStatus.SUSPENDED:
-        raise HTTPException(status_code=403, detail="Your restaurant has been suspended. Please contact DineBook support.")
-
-    return manager
 
 
 @router.put("/restaurant/location", response_model=dict)
@@ -250,54 +210,43 @@ async def register_manager(
     email: EmailStr = Form(...),
     password: str = Form(...),
     verification_token: str = Form(..., min_length=1, max_length=128),
-
     restaurant_name: str = Form(...),
     restaurant_description: str = Form(""),
     cuisine_type: str = Form(...),
     restaurant_contact: str = Form(...),
-
     address: str = Form(...),
     city: str = Form(...),
     state: str = Form(...),
     pin_code: str = Form(...),
     latitude: float | None = Form(None, ge=-90, le=90),
     longitude: float | None = Form(None, ge=-180, le=180),
-
     monday_enabled: bool = Form(False),
     monday_open: str = Form("17:00"),
     monday_close: str = Form("22:00"),
-
     tuesday_enabled: bool = Form(False),
     tuesday_open: str = Form("17:00"),
     tuesday_close: str = Form("22:00"),
-
     wednesday_enabled: bool = Form(False),
     wednesday_open: str = Form("17:00"),
     wednesday_close: str = Form("22:00"),
-
     thursday_enabled: bool = Form(False),
     thursday_open: str = Form("17:00"),
     thursday_close: str = Form("22:00"),
-
     friday_enabled: bool = Form(False),
     friday_open: str = Form("17:00"),
     friday_close: str = Form("23:30"),
-
     saturday_enabled: bool = Form(False),
     saturday_open: str = Form("17:00"),
     saturday_close: str = Form("23:30"),
-
     sunday_enabled: bool = Form(False),
     sunday_open: str = Form("16:00"),
     sunday_close: str = Form("21:00"),
-
     fssai_license: UploadFile = File(...),
     business_registration: UploadFile = File(...),
     gst_certificate: UploadFile | None = File(None),
     owner_identity: UploadFile = File(...),
     branding_images: UploadFile = File(...),
     interior_media: UploadFile | None = File(None),
-
     db: Session = Depends(get_db),
 ) -> dict:
     name = name.strip()
@@ -323,7 +272,9 @@ async def register_manager(
         )
 
     if any(not (character.isalpha() or character.isspace() or character in "'-.") for character in name):
-        raise HTTPException(status_code=400, detail="Manager name may only contain letters, spaces, apostrophes, hyphens, and periods.")
+        raise HTTPException(
+            status_code=400, detail="Manager name may only contain letters, spaces, apostrophes, hyphens, and periods."
+        )
 
     try:
         validate_new_password(password)
@@ -331,14 +282,20 @@ async def register_manager(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     for value, label, minimum, maximum in (
-        (restaurant_name, "Restaurant name", 2, 255), (cuisine_type, "Cuisine type", 2, 100),
+        (restaurant_name, "Restaurant name", 2, 255),
+        (cuisine_type, "Cuisine type", 2, 100),
         (address, "Address", 2, 500),
-        (city, "City", 2, 100), (state, "State", 2, 100), (pin_code, "PIN code", 3, 20),
+        (city, "City", 2, 100),
+        (state, "State", 2, 100),
+        (pin_code, "PIN code", 3, 20),
     ):
         if not minimum <= len(value) <= maximum:
             raise HTTPException(status_code=400, detail=f"{label} must be between {minimum} and {maximum} characters.")
     if any(not (character.isalnum() or character.isspace() or character in "'-.") for character in restaurant_name):
-        raise HTTPException(status_code=400, detail="Restaurant name may only contain letters, numbers, spaces, apostrophes, hyphens, and periods.")
+        raise HTTPException(
+            status_code=400,
+            detail="Restaurant name may only contain letters, numbers, spaces, apostrophes, hyphens, and periods.",
+        )
     if len(restaurant_description) > 2000:
         raise HTTPException(status_code=400, detail="Restaurant description cannot exceed 2000 characters.")
     phone_error = get_restaurant_phone_error(restaurant_contact)
@@ -348,23 +305,15 @@ async def register_manager(
         raise HTTPException(status_code=400, detail="Enter a valid PIN or ZIP code.")
 
     try:
-        existing_user = (
-            db.query(User.id)
-            .filter(User.email == email)
-            .first()
-        )
+        existing_user = db.query(User.id).filter(User.email == email).first()
     except ProgrammingError as exc:
         db.rollback()
 
-        if (
-            getattr(exc.orig, "sqlstate", None) == "42P01"
-            or getattr(exc.orig, "pgcode", None) == "42P01"
-        ):
+        if getattr(exc.orig, "sqlstate", None) == "42P01" or getattr(exc.orig, "pgcode", None) == "42P01":
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=(
-                    "Manager database schema is not initialized. "
-                    "From Backend/, run 'venv/bin/alembic upgrade head'."
+                    "Manager database schema is not initialized. From Backend/, run 'venv/bin/alembic upgrade head'."
                 ),
             ) from exc
 
@@ -477,17 +426,10 @@ async def register_manager(
                 )
 
             if upload.content_type not in allowed_types:
-                allowed_types_label = (
-                    "PNG or JPEG images"
-                    if allowed_types == ALLOWED_IMAGE_TYPES
-                    else "PDF files"
-                )
+                allowed_types_label = "PNG or JPEG images" if allowed_types == ALLOWED_IMAGE_TYPES else "PDF files"
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Unsupported file type for '{upload.filename}'. "
-                        f"Allowed type: {allowed_types_label}."
-                    ),
+                    detail=(f"Unsupported file type for '{upload.filename}'. Allowed type: {allowed_types_label}."),
                 )
 
             file_content = await upload.read()
@@ -506,10 +448,7 @@ async def register_manager(
 
             result = upload_file(
                 file=file_content,
-                folder=(
-                    f"dinebook/restaurants/"
-                    f"{restaurant.id}/documents"
-                ),
+                folder=(f"dinebook/restaurants/{restaurant.id}/documents"),
                 resource_type=resource_type,
             )
 
@@ -517,13 +456,9 @@ async def register_manager(
             public_id = result.get("public_id")
 
             if not secure_url or not public_id:
-                raise RuntimeError(
-                    f"Cloudinary upload failed for '{upload.filename}'."
-                )
+                raise RuntimeError(f"Cloudinary upload failed for '{upload.filename}'.")
 
-            uploaded_files.append(
-                (public_id, resource_type)
-            )
+            uploaded_files.append((public_id, resource_type))
 
             db.add(
                 RestaurantDocument(
@@ -564,10 +499,7 @@ async def register_manager(
 
             result = upload_file(
                 file=file_content,
-                folder=(
-                    f"dinebook/restaurants/"
-                    f"{restaurant.id}/interior"
-                ),
+                folder=(f"dinebook/restaurants/{restaurant.id}/interior"),
                 resource_type="image",
             )
 
@@ -575,13 +507,9 @@ async def register_manager(
             public_id = result.get("public_id")
 
             if not secure_url or not public_id:
-                raise RuntimeError(
-                    "Cloudinary interior image upload failed."
-                )
+                raise RuntimeError("Cloudinary interior image upload failed.")
 
-            uploaded_files.append(
-                (public_id, "image")
-            )
+            uploaded_files.append((public_id, "image"))
 
             db.add(
                 RestaurantDocument(
@@ -638,17 +566,9 @@ async def register_manager(
         ]
 
         for day_name, enabled, open_value, close_value in days:
-            open_time = (
-                time.fromisoformat(open_value)
-                if enabled
-                else None
-            )
+            open_time = time.fromisoformat(open_value) if enabled else None
 
-            close_time = (
-                time.fromisoformat(close_value)
-                if enabled
-                else None
-            )
+            close_time = time.fromisoformat(close_value) if enabled else None
 
             db.add(
                 RestaurantHours(
@@ -662,11 +582,20 @@ async def register_manager(
 
         db.flush()
         for admin in db.query(User).filter(User.role == UserRole.ADMIN, User.is_active.is_(True)).all():
-            create_notification(db, admin, notification_type=NotificationType.RESTAURANT_APPROVAL_REQUESTED, category=NotificationCategory.APPROVAL,
-                title="Restaurant approval requested", message=f"{restaurant.name} submitted an onboarding application.",
-                restaurant_id=restaurant.id, entity_type="restaurant", entity_id=restaurant.id,
-                action_url="/admin/requests", priority=NotificationPriority.HIGH,
-                dedupe_key=f"restaurant:{restaurant.id}:approval-requested:{admin.id}")
+            create_notification(
+                db,
+                admin,
+                notification_type=NotificationType.RESTAURANT_APPROVAL_REQUESTED,
+                category=NotificationCategory.APPROVAL,
+                title="Restaurant approval requested",
+                message=f"{restaurant.name} submitted an onboarding application.",
+                restaurant_id=restaurant.id,
+                entity_type="restaurant",
+                entity_id=restaurant.id,
+                action_url="/admin/requests",
+                priority=NotificationPriority.HIGH,
+                dedupe_key=f"restaurant:{restaurant.id}:approval-requested:{admin.id}",
+            )
         db.commit()
 
     except HTTPException:
@@ -679,7 +608,7 @@ async def register_manager(
                     resource_type=resource_type,
                 )
             except Exception:
-                pass
+                logger.warning("Could not delete an uploaded file during cleanup", exc_info=True)
 
         raise
 
@@ -693,7 +622,7 @@ async def register_manager(
                     resource_type=resource_type,
                 )
             except Exception:
-                pass
+                logger.warning("Could not delete an uploaded file during cleanup", exc_info=True)
 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -710,7 +639,7 @@ async def register_manager(
                     resource_type=resource_type,
                 )
             except Exception:
-                pass
+                logger.warning("Could not delete an uploaded file during cleanup", exc_info=True)
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -721,10 +650,7 @@ async def register_manager(
     db.refresh(restaurant)
 
     return {
-        "message": (
-            "Manager registration submitted successfully. "
-            "Your account is waiting for admin approval."
-        ),
+        "message": ("Manager registration submitted successfully. Your account is waiting for admin approval."),
         "user": {
             "id": str(manager.id),
             "name": manager.name,
@@ -770,26 +696,16 @@ def login_manager(
     if manager.status == AccountStatus.PENDING:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Your manager registration is still waiting "
-                "for admin approval."
-            ),
+            detail=("Your manager registration is still waiting for admin approval."),
         )
 
     if manager.status == AccountStatus.REJECTED:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Your manager registration has been rejected "
-                "by the admin."
-            ),
+            detail=("Your manager registration has been rejected by the admin."),
         )
 
-    if (
-        manager.status != AccountStatus.ACTIVE
-        or not manager.is_active
-        or not manager.email_verified
-    ):
+    if manager.status != AccountStatus.ACTIVE or not manager.is_active or not manager.email_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your manager account is not active.",
@@ -797,7 +713,9 @@ def login_manager(
 
     linked_restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     if linked_restaurant is not None and linked_restaurant.status == RestaurantStatus.SUSPENDED:
-        raise HTTPException(status_code=403, detail="Your restaurant has been suspended. Please contact DineBook support.")
+        raise HTTPException(
+            status_code=403, detail="Your restaurant has been suspended. Please contact DineBook support."
+        )
 
     token, _ = create_access_token(str(manager.id))
 
@@ -837,11 +755,15 @@ def get_current_manager(
                 "enabled": row.enabled,
                 "open_time": row.open_time.isoformat() if row.open_time else None,
                 "close_time": row.close_time.isoformat() if row.close_time else None,
-                "periods": row.periods if row.periods is not None else ([{"opens": row.open_time.strftime("%H:%M"), "closes": row.close_time.strftime("%H:%M")}] if row.enabled and row.open_time and row.close_time else []),
+                "periods": row.periods
+                if row.periods is not None
+                else (
+                    [{"opens": row.open_time.strftime("%H:%M"), "closes": row.close_time.strftime("%H:%M")}]
+                    if row.enabled and row.open_time and row.close_time
+                    else []
+                ),
             }
-            for row in db.query(RestaurantHours)
-            .filter(RestaurantHours.restaurant_id == restaurant.id)
-            .all()
+            for row in db.query(RestaurantHours).filter(RestaurantHours.restaurant_id == restaurant.id).all()
         ]
     return {
         "id": str(manager.id),
@@ -851,7 +773,9 @@ def get_current_manager(
         "status": manager.status.value,
         "restaurant_name": restaurant.name if restaurant else None,
         "restaurant_latitude": float(restaurant.latitude) if restaurant and restaurant.latitude is not None else None,
-        "restaurant_longitude": float(restaurant.longitude) if restaurant and restaurant.longitude is not None else None,
+        "restaurant_longitude": float(restaurant.longitude)
+        if restaurant and restaurant.longitude is not None
+        else None,
         "restaurant_hours": hours,
     }
 

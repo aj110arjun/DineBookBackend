@@ -17,8 +17,9 @@ def get_settings(chef: User = Depends(current_chef), db: Session = Depends(get_d
 
 
 @router.patch("/notifications", response_model=ChefSettingsResponse)
-def patch_notifications(payload: ChefNotificationSettings, chef: User = Depends(current_chef),
-                        db: Session = Depends(get_db)):
+def patch_notifications(
+    payload: ChefNotificationSettings, chef: User = Depends(current_chef), db: Session = Depends(get_db)
+):
     return chef_settings_response(db, chef, section="notifications", changes=payload.model_dump(exclude_unset=True))
 
 

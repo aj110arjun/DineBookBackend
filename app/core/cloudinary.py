@@ -1,13 +1,13 @@
 import cloudinary
 import cloudinary.uploader
 
-from app.core.config import settings
+from app.core.config import reveal, settings
 
 
 cloudinary.config(
     cloud_name=settings.cloudinary_cloud_name,
     api_key=settings.cloudinary_api_key,
-    api_secret=settings.cloudinary_api_secret,
+    api_secret=reveal(settings.cloudinary_api_secret),
 )
 
 

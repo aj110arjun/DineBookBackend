@@ -1,4 +1,5 @@
 """Purge expired AI history only: python -m app.services.customer_ai_maintenance --purge."""
+
 import argparse
 from datetime import timedelta
 
@@ -12,9 +13,15 @@ from app.services.customer_ai_conversations import ConversationRepository, now
 
 def purge_expired(bind, execute=False, limit=500):
     with Session(bind) as db:
-        rows = db.query(CustomerAIConversation.id).filter(
-            CustomerAIConversation.updated_at < now() - timedelta(days=settings.ai_support_retention_days),
-        ).order_by(CustomerAIConversation.updated_at).limit(limit).all()
+        rows = (
+            db.query(CustomerAIConversation.id)
+            .filter(
+                CustomerAIConversation.updated_at < now() - timedelta(days=settings.ai_support_retention_days),
+            )
+            .order_by(CustomerAIConversation.updated_at)
+            .limit(limit)
+            .all()
+        )
         if execute:
             ConversationRepository.delete_ids(db, [row.id for row in rows])
             db.commit()

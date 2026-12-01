@@ -68,8 +68,7 @@ class FoodOrderOffer(Base):
             name="ck_food_order_offer_minimum_nonnegative",
         ),
         CheckConstraint(
-            "uses >= 0 AND "
-            "(max_uses IS NULL OR (max_uses > 0 AND uses <= max_uses))",
+            "uses >= 0 AND (max_uses IS NULL OR (max_uses > 0 AND uses <= max_uses))",
             name="ck_food_order_offer_uses_within_limit",
         ),
         CheckConstraint(
@@ -83,45 +82,25 @@ class FoodOrderOffer(Base):
         CheckConstraint("application_mode IN ('AUTOMATIC', 'COUPON')", name="ck_food_order_offer_application_mode"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     restaurant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("restaurants.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    code: Mapped[str] = mapped_column(
-        String(40), nullable=False
-    )
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
     application_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, default=OfferApplicationMode.AUTOMATIC.value, server_default="AUTOMATIC"
     )
-    title: Mapped[str] = mapped_column(
-        String(120), nullable=False, default="Offer"
-    )
-    description: Mapped[str | None] = mapped_column(
-        Text, nullable=True
-    )
-    discount_type: Mapped[str] = mapped_column(
-        String(16), nullable=False, default=OfferDiscountType.PERCENTAGE.value
-    )
-    discount_percent: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False
-    )
-    max_discount: Mapped[Decimal | None] = mapped_column(
-        Numeric(10, 2), nullable=True
-    )
-    minimum_subtotal: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False, default=Decimal("0.00")
-    )
-    per_customer_limit: Mapped[int | None] = mapped_column(
-        Integer, nullable=True
-    )
-    applicability: Mapped[str] = mapped_column(
-        String(16), nullable=False, default=OfferApplicability.RESTAURANT.value
-    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="Offer")
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    discount_type: Mapped[str] = mapped_column(String(16), nullable=False, default=OfferDiscountType.PERCENTAGE.value)
+    discount_percent: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    max_discount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    minimum_subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
+    per_customer_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    applicability: Mapped[str] = mapped_column(String(16), nullable=False, default=OfferApplicability.RESTAURANT.value)
 
     eligible_foods: Mapped[list["OfferEligibleFood"]] = relationship(
         back_populates="offer",
@@ -134,24 +113,12 @@ class FoodOrderOffer(Base):
         passive_deletes=True,
     )
 
-    max_uses: Mapped[int | None] = mapped_column(
-        Integer, nullable=True
-    )
-    uses: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
-    )
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
-    )
-    starts_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    ends_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=now_utc
-    )
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    uses: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -165,10 +132,7 @@ class FoodOrderOffer(Base):
 
     @eligible_food_ids.setter
     def eligible_food_ids(self, values: list[str]) -> None:
-        self.eligible_foods = [
-            OfferEligibleFood(food_id=uuid.UUID(str(value)))
-            for value in values
-        ]
+        self.eligible_foods = [OfferEligibleFood(food_id=uuid.UUID(str(value))) for value in values]
 
     @property
     def eligible_category_ids(self) -> list[str]:
@@ -176,10 +140,7 @@ class FoodOrderOffer(Base):
 
     @eligible_category_ids.setter
     def eligible_category_ids(self, values: list[str]) -> None:
-        self.eligible_categories = [
-            OfferEligibleCategory(category_id=uuid.UUID(str(value)))
-            for value in values
-        ]
+        self.eligible_categories = [OfferEligibleCategory(category_id=uuid.UUID(str(value))) for value in values]
 
 
 class OfferEligibleFood(Base):
@@ -196,9 +157,7 @@ class OfferEligibleFood(Base):
         primary_key=True,
     )
 
-    offer: Mapped[FoodOrderOffer] = relationship(
-        back_populates="eligible_foods"
-    )
+    offer: Mapped[FoodOrderOffer] = relationship(back_populates="eligible_foods")
 
 
 class OfferEligibleCategory(Base):
@@ -215,17 +174,13 @@ class OfferEligibleCategory(Base):
         primary_key=True,
     )
 
-    offer: Mapped[FoodOrderOffer] = relationship(
-        back_populates="eligible_categories"
-    )
+    offer: Mapped[FoodOrderOffer] = relationship(back_populates="eligible_categories")
 
 
 class OfferRedemption(Base):
     __tablename__ = "offer_redemptions"
     __table_args__ = (
-        UniqueConstraint(
-            "order_id", "offer_id", name="uq_offer_redemptions_order_offer"
-        ),
+        UniqueConstraint("order_id", "offer_id", name="uq_offer_redemptions_order_offer"),
         Index(
             "ix_offer_redemptions_offer_customer",
             "offer_id",
@@ -233,9 +188,7 @@ class OfferRedemption(Base):
         ),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     offer_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("food_order_offers.id", ondelete="RESTRICT"),
@@ -251,12 +204,6 @@ class OfferRedemption(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    discount_amount: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False
-    )
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default=OfferRedemptionStatus.APPLIED.value
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=now_utc
-    )
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=OfferRedemptionStatus.APPLIED.value)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc)

@@ -1,7 +1,10 @@
 """Date-scoped seating availability shared by booking and floor previews."""
+
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+
 from sqlalchemy import or_
+
+from app.core.config import settings
 
 from app.models.reservation import (
     BLOCKING_RESERVATION_STATUSES,
@@ -10,12 +13,17 @@ from app.models.reservation import (
     ReservationTable,
 )
 
-RESTAURANT_TIMEZONE = ZoneInfo("Asia/Kolkata")
+RESTAURANT_TIMEZONE = settings.restaurant_tz
 RESERVATION_DURATION = timedelta(minutes=90)
 
 
-def table_statuses(db, tables, day, start, end):
-    """Return computed statuses without changing a table's operational state."""
+def table_statuses(db, tables, day, start, end, *, exclude_reservation_id=None):
+    """Return computed statuses without changing a table's operational state.
+
+    Blocking reservations are CONFIRMED/SEATED bookings and PENDING_PAYMENT
+    bookings whose payment hold has not lapsed. ``exclude_reservation_id``
+    ignores one booking (used when re-checking a booking's own tables).
+    """
     begins = datetime.combine(day, start)
     finishes = datetime.combine(day, end)
     if finishes <= begins:
@@ -35,11 +43,11 @@ def table_statuses(db, tables, day, start, end):
                 or_(
                     Reservation.status != ReservationStatus.PENDING_PAYMENT,
                     Reservation.hold_expires_at.is_(None),
-                    Reservation.hold_expires_at > now
-                )
+                    Reservation.hold_expires_at > now,
+                ),
+                *([Reservation.id != exclude_reservation_id] if exclude_reservation_id is not None else []),
             )
             .all()
-
         )
         for table_id, booking in bookings:
             booking_start = datetime.combine(booking.reservation_date, booking.start_time)

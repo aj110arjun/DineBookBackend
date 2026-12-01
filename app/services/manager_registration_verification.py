@@ -12,7 +12,7 @@ from app.models.user import EmailVerificationCode
 
 
 REGISTRATION_VERIFICATION_LIFETIME = timedelta(hours=2)
-TOKEN_HASH_PREFIX = "manager-registration:"
+TOKEN_HASH_PREFIX = "manager-registration:"  # noqa: S105 - hash domain prefix, not a secret  # nosec B105
 
 
 def _token_hash(token: str) -> str:
@@ -31,10 +31,7 @@ def require_registration_verification(db: Session, email: str, token: str) -> Em
     # Keep this row locked until the application commits or rolls back. A
     # successful application deletes it in the same transaction as the account.
     verification = (
-        db.query(EmailVerificationCode)
-        .filter(EmailVerificationCode.email == email)
-        .with_for_update()
-        .first()
+        db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).with_for_update().first()
     )
     if (
         verification is None
@@ -43,8 +40,11 @@ def require_registration_verification(db: Session, email: str, token: str) -> Em
         or not token
         or not secrets.compare_digest(verification.code_hash, _token_hash(token))
     ):
-        raise HTTPException(status_code=403, detail={
-            "code": "email_verification_required",
-            "message": "Verify your email again before submitting the application.",
-        })
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "email_verification_required",
+                "message": "Verify your email again before submitting the application.",
+            },
+        )
     return verification

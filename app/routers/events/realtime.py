@@ -27,7 +27,14 @@ router = APIRouter(prefix="/api/events", tags=["realtime events"])
 logger = logging.getLogger(__name__)
 POLL_SECONDS = 2
 MAX_EVENTS_PER_POLL = 100
-DELIVERABLE_EVENTS = {"order.status_changed", "booking.updated", "payment.status_changed", "notification.created", "wallet.transfer_sent", "wallet.transfer_received"}
+DELIVERABLE_EVENTS = {
+    "order.status_changed",
+    "booking.updated",
+    "payment.status_changed",
+    "notification.created",
+    "wallet.transfer_sent",
+    "wallet.transfer_received",
+}
 MAX_STREAMS_PER_PROCESS = 200
 _stream_slots = BoundedSemaphore(MAX_STREAMS_PER_PROCESS)
 
@@ -76,9 +83,13 @@ def _read_events(user_id: uuid.UUID, restaurant_id: uuid.UUID | None, after_id: 
         scope = [RealtimeEvent.user_id == user_id]
         if restaurant_id is not None:
             scope.append(RealtimeEvent.restaurant_id == restaurant_id)
-        return db.query(RealtimeEvent).filter(
-            RealtimeEvent.id > after_id, or_(*scope)
-        ).order_by(RealtimeEvent.id.asc()).limit(MAX_EVENTS_PER_POLL).all()
+        return (
+            db.query(RealtimeEvent)
+            .filter(RealtimeEvent.id > after_id, or_(*scope))
+            .order_by(RealtimeEvent.id.asc())
+            .limit(MAX_EVENTS_PER_POLL)
+            .all()
+        )
     finally:
         db.close()
 
@@ -88,9 +99,7 @@ async def event_stream(
     request: Request,
     after: int | None = None,
 ) -> StreamingResponse:
-    user_id, restaurant_id = await asyncio.to_thread(
-        _authorize_stream, request
-    )
+    user_id, restaurant_id = await asyncio.to_thread(_authorize_stream, request)
 
     last_event_header = request.headers.get("last-event-id")
 
@@ -103,9 +112,7 @@ async def event_stream(
                 detail="Invalid event cursor.",
             ) from exc
 
-    if after is not None and (
-        after < 0 or after > 2**63 - 1
-    ):
+    if after is not None and (after < 0 or after > 2**63 - 1):
         raise HTTPException(
             status_code=400,
             detail="Invalid event cursor.",
@@ -114,9 +121,7 @@ async def event_stream(
     # New subscriptions start from the latest authorized event.
     # Reconnecting subscriptions retain their supplied cursor.
     if after is None:
-        after = await asyncio.to_thread(
-            _latest_event_id, user_id, restaurant_id
-        )
+        after = await asyncio.to_thread(_latest_event_id, user_id, restaurant_id)
     if not _stream_slots.acquire(blocking=False):
         raise HTTPException(status_code=503, detail="Realtime capacity is temporarily full. Please retry.")
 
@@ -126,11 +131,7 @@ async def event_stream(
         last_auth_check = time.monotonic()
         try:
             yield "retry: 3000\n\n"
-            yield (
-                f"id: {cursor}\n"
-                "event: stream.ready\n"
-                "data: {}\n\n"
-            )
+            yield (f"id: {cursor}\nevent: stream.ready\ndata: {{}}\n\n")
 
             while not await request.is_disconnected():
                 try:
@@ -171,11 +172,16 @@ async def event_stream(
         finally:
             _stream_slots.release()
 
-    return StreamingResponse(generate(), media_type="text/event-stream", headers={
-        "Cache-Control": "no-cache, no-transform",
-        "X-Accel-Buffering": "no",
-        "Connection": "keep-alive",
-    })
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
 
 def _latest_event_id(
     user_id: uuid.UUID,
@@ -186,15 +192,8 @@ def _latest_event_id(
         scope = [RealtimeEvent.user_id == user_id]
 
         if restaurant_id is not None:
-            scope.append(
-                RealtimeEvent.restaurant_id == restaurant_id
-            )
+            scope.append(RealtimeEvent.restaurant_id == restaurant_id)
 
-        return int(
-            db.query(
-                func.coalesce(func.max(RealtimeEvent.id), 0)
-            ).filter(or_(*scope)).scalar()
-            or 0
-        )
+        return int(db.query(func.coalesce(func.max(RealtimeEvent.id), 0)).filter(or_(*scope)).scalar() or 0)
     finally:
         db.close()

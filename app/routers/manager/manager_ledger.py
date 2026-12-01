@@ -31,19 +31,33 @@ def ledger_scope(manager, db):
 
 
 @router.get("", response_model=LedgerReport)
-def restaurant_ledger(params: Annotated[LedgerQuery, Query()], response: Response, manager: User = Depends(current_manager), db: Session = Depends(get_db)):
+def restaurant_ledger(
+    params: Annotated[LedgerQuery, Query()],
+    response: Response,
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
+):
     response.headers["Cache-Control"] = "no-store"
     with ledger_scope(manager, db) as (read, restaurant):
         return ledger_report(read, restaurant, params)
 
 
 @router.get("/export")
-def download_ledger(params: Annotated[LedgerExportQuery, Query()], manager: User = Depends(current_manager), db: Session = Depends(get_db)):
+def download_ledger(
+    params: Annotated[LedgerExportQuery, Query()],
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
+):
     with ledger_scope(manager, db) as (read, restaurant):
         report = ledger_report(read, restaurant, params, export=True)
     body, content_type = export_ledger(report, params.format)
     filename = f"restaurant-ledger_{report.start_date}_{report.end_date}.{params.format}"
-    return Response(body, media_type=content_type, headers={
-        "Content-Disposition": f'attachment; filename="{filename}"',
-        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-    })
+    return Response(
+        body,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

@@ -1,4 +1,5 @@
 """Admin analytics contract. Monetary values are Decimal strings, never floats."""
+
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal

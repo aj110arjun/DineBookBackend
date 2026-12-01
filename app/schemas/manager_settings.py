@@ -1,4 +1,5 @@
 """Manager preferences reuse the existing account and notification storage."""
+
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from app.schemas.customer_settings import GeneralSettings

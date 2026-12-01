@@ -27,21 +27,31 @@ def ledger_scope(db):
 
 
 @router.get("", response_model=AdminLedgerReport)
-def platform_ledger(params: Annotated[LedgerQuery, Query()], response: Response,
-                    admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+def platform_ledger(
+    params: Annotated[LedgerQuery, Query()],
+    response: Response,
+    admin: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
     response.headers["Cache-Control"] = "no-store"
     with ledger_scope(db) as read:
         return ledger_report(read, params)
 
 
 @router.get("/export")
-def download_ledger(params: Annotated[LedgerExportQuery, Query()],
-                    admin: User = Depends(current_admin), db: Session = Depends(get_db)):
+def download_ledger(
+    params: Annotated[LedgerExportQuery, Query()], admin: User = Depends(current_admin), db: Session = Depends(get_db)
+):
     with ledger_scope(db) as read:
         report = ledger_report(read, params, export=True)
     body, content_type = export_ledger(report, params.format)
     filename = f"platform-ledger_{report.start_date}_{report.end_date}.{params.format}"
-    return Response(body, media_type=content_type, headers={
-        "Content-Disposition": f'attachment; filename="{filename}"',
-        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-    })
+    return Response(
+        body,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

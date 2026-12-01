@@ -4,21 +4,22 @@ from app.services.customer_settings import CATEGORY_FIELDS, notification_field, 
 
 MANAGER_NOTIFICATION_DEFAULTS = ManagerNotificationSettings().model_dump()
 MANAGER_CATEGORY_FIELDS = {
-    **{category: fields for category, fields in CATEGORY_FIELDS.items()
-       if category != NotificationCategory.PROMOTION},
+    **{category: fields for category, fields in CATEGORY_FIELDS.items() if category != NotificationCategory.PROMOTION},
     NotificationCategory.STAFF: ("staff_updates",),
     NotificationCategory.APPROVAL: ("approval_updates",),
 }
 
 
 def manager_notification_values(db, manager_id):
-    return notification_values(db, manager_id, defaults=MANAGER_NOTIFICATION_DEFAULTS,
-                               category_fields=MANAGER_CATEGORY_FIELDS)
+    return notification_values(
+        db, manager_id, defaults=MANAGER_NOTIFICATION_DEFAULTS, category_fields=MANAGER_CATEGORY_FIELDS
+    )
 
 
 def manager_settings_response(db, manager, **kwargs):
-    return settings_response(db, manager, defaults=MANAGER_NOTIFICATION_DEFAULTS,
-                             category_fields=MANAGER_CATEGORY_FIELDS, **kwargs)
+    return settings_response(
+        db, manager, defaults=MANAGER_NOTIFICATION_DEFAULTS, category_fields=MANAGER_CATEGORY_FIELDS, **kwargs
+    )
 
 
 def manager_notification_allowed(db, manager, *, notification_type, category, metadata=None):

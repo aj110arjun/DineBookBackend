@@ -38,9 +38,17 @@ def validated_avatar(image: UploadFile, *, label: str = "Profile photos") -> byt
             # verify() alone does not decode JPEG/WebP pixels or detect every truncated image.
             with Image.open(io.BytesIO(content)) as picture:
                 picture.load()
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError,
-            Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
-        raise HTTPException(status_code=400, detail="Choose a valid, undamaged JPEG, PNG, or WebP photo (up to 20 megapixels).") from exc
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        SyntaxError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ) as exc:
+        raise HTTPException(
+            status_code=400, detail="Choose a valid, undamaged JPEG, PNG, or WebP photo (up to 20 megapixels)."
+        ) from exc
     return content
 
 
@@ -75,8 +83,13 @@ def replace_avatar(db: Session, customer: User, image: UploadFile, *, folder: st
     try:
         result = upload_file(io.BytesIO(content), folder=f"dinebook/{folder}/{customer.id}", resource_type="image")
         new_public_id, url = result.get("public_id"), result.get("secure_url")
-        if (not isinstance(new_public_id, str) or not 1 <= len(new_public_id) <= 255
-                or not isinstance(url, str) or not url.startswith("https://") or len(url) > 2048):
+        if (
+            not isinstance(new_public_id, str)
+            or not 1 <= len(new_public_id) <= 255
+            or not isinstance(url, str)
+            or not url.startswith("https://")
+            or len(url) > 2048
+        ):
             raise ValueError("Incomplete image provider response")
         # Refresh under a row lock so simultaneous uploads/deletes detach the actual previous image.
         customer = db.query(User).filter(User.id == customer.id).populate_existing().with_for_update().one()

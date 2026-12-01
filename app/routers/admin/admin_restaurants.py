@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -18,6 +19,7 @@ from app.core.email import send_branded_email
 from app.routers.auth.admin_auth import current_admin
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin/restaurants", tags=["admin restaurants"])
 
 
@@ -26,39 +28,61 @@ class SuspensionRequest(BaseModel):
 
 
 @router.post("/{restaurant_id}/suspend", response_model=dict)
-def suspend_restaurant(restaurant_id: uuid.UUID, payload: SuspensionRequest,
-                       admin: User = Depends(current_admin), db: Session = Depends(get_db)) -> dict:
-    record = db.query(Restaurant, User).join(User, User.id == Restaurant.manager_id).filter(
-        Restaurant.id == restaurant_id, User.role == UserRole.MANAGER
-    ).first()
+def suspend_restaurant(
+    restaurant_id: uuid.UUID,
+    payload: SuspensionRequest,
+    admin: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    record = (
+        db.query(Restaurant, User)
+        .join(User, User.id == Restaurant.manager_id)
+        .filter(Restaurant.id == restaurant_id, User.role == UserRole.MANAGER)
+        .first()
+    )
     if not record:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
     restaurant, manager = record
     if restaurant.status != RestaurantStatus.APPROVED:
         raise HTTPException(status_code=409, detail="Only approved restaurants can be suspended.")
     restaurant.status = RestaurantStatus.SUSPENDED
-    create_notification(db, manager, notification_type=NotificationType.RESTAURANT_SUSPENDED, category=NotificationCategory.SYSTEM,
-        title="Restaurant temporarily suspended", message="Your restaurant access was suspended by platform administration.",
-        restaurant_id=restaurant.id, entity_type="restaurant", entity_id=restaurant.id,
-        action_url="/manager/pending", priority=NotificationPriority.CRITICAL, dedupe_key=f"restaurant:{restaurant.id}:suspended")
+    create_notification(
+        db,
+        manager,
+        notification_type=NotificationType.RESTAURANT_SUSPENDED,
+        category=NotificationCategory.SYSTEM,
+        title="Restaurant temporarily suspended",
+        message="Your restaurant access was suspended by platform administration.",
+        restaurant_id=restaurant.id,
+        entity_type="restaurant",
+        entity_id=restaurant.id,
+        action_url="/manager/pending",
+        priority=NotificationPriority.CRITICAL,
+        dedupe_key=f"restaurant:{restaurant.id}:suspended",
+    )
     db.commit()
     reason = payload.reason.strip() or "Please contact DineBook support for more information."
     email_sent = False
     try:
-        send_branded_email(to=manager.email, subject=f"{restaurant.name} has been suspended on DineBook",
-            title="Restaurant temporarily suspended", intro=f"Hello {manager.name},",
+        send_branded_email(
+            to=manager.email,
+            subject=f"{restaurant.name} has been suspended on DineBook",
+            title="Restaurant temporarily suspended",
+            intro=f"Hello {manager.name},",
             detail=f"{restaurant.name} is no longer visible to customers. Your manager and chef portal access is paused until the restaurant is resumed. Reason: {reason}",
             plain_text=f"{restaurant.name} has been suspended. Reason: {reason}",
-            error_detail="Email delivery is unavailable.")
+            error_detail="Email delivery is unavailable.",
+        )
         email_sent = True
     except Exception:
-        pass
+        logger.warning("Suspension e-mail could not be sent", exc_info=True)
     return {"id": str(restaurant.id), "status": restaurant.status.value, "email_sent": email_sent}
 
 
 @router.post("/{restaurant_id}/resume", response_model=dict)
-def resume_restaurant(restaurant_id: uuid.UUID, admin: User = Depends(current_admin),
-                     db: Session = Depends(get_db)) -> dict:
+def resume_restaurant(
+    restaurant_id: uuid.UUID, admin: User = Depends(current_admin), db: Session = Depends(get_db)
+) -> dict:
     restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).first()
     if not restaurant:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
@@ -67,24 +91,42 @@ def resume_restaurant(restaurant_id: uuid.UUID, admin: User = Depends(current_ad
     restaurant.status = RestaurantStatus.APPROVED
     manager = db.query(User).filter_by(id=restaurant.manager_id).first()
     if manager:
-        create_notification(db, manager, notification_type=NotificationType.RESTAURANT_REACTIVATED, category=NotificationCategory.SYSTEM,
-            title="Restaurant reactivated", message="Your restaurant access has been restored.",
-            restaurant_id=restaurant.id, entity_type="restaurant", entity_id=restaurant.id,
-            action_url="/manager/dashboard", dedupe_key=f"restaurant:{restaurant.id}:reactivated")
+        create_notification(
+            db,
+            manager,
+            notification_type=NotificationType.RESTAURANT_REACTIVATED,
+            category=NotificationCategory.SYSTEM,
+            title="Restaurant reactivated",
+            message="Your restaurant access has been restored.",
+            restaurant_id=restaurant.id,
+            entity_type="restaurant",
+            entity_id=restaurant.id,
+            action_url="/manager/dashboard",
+            dedupe_key=f"restaurant:{restaurant.id}:reactivated",
+        )
     db.commit()
     return {"id": str(restaurant.id), "status": restaurant.status.value}
 
 
 @router.get("")
 def list_restaurants(
-    admin: User = Depends(current_admin), db: Session = Depends(get_db),
-    page: int | None = Query(None, ge=1), page_size: int = Query(10, ge=1, le=100),
-    search: str = "", cuisine: str = "", location: str = "", status: str = "",
+    admin: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+    page: int | None = Query(None, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    search: str = "",
+    cuisine: str = "",
+    location: str = "",
+    status: str = "",
     sort: str = Query("newest", pattern="^(newest|oldest|name)$"),
 ):
-    query = db.query(Restaurant, User).join(User, User.id == Restaurant.manager_id).filter(
-        User.role == UserRole.MANAGER,
-        Restaurant.status.in_((RestaurantStatus.APPROVED, RestaurantStatus.SUSPENDED)),
+    query = (
+        db.query(Restaurant, User)
+        .join(User, User.id == Restaurant.manager_id)
+        .filter(
+            User.role == UserRole.MANAGER,
+            Restaurant.status.in_((RestaurantStatus.APPROVED, RestaurantStatus.SUSPENDED)),
+        )
     )
     if not isinstance(page, int):
         records = query.order_by(Restaurant.created_at.desc()).all()
@@ -94,28 +136,50 @@ def list_restaurants(
         cuisines = sorted({c for c, _, _ in options if c})
         if search.strip():
             needle = f"%{search.strip()}%"
-            query = query.filter(or_(*(column.ilike(needle) for column in (
-                Restaurant.name, Restaurant.cuisine_type, Restaurant.city, Restaurant.state, User.name, User.email))))
+            query = query.filter(
+                or_(
+                    *(
+                        column.ilike(needle)
+                        for column in (
+                            Restaurant.name,
+                            Restaurant.cuisine_type,
+                            Restaurant.city,
+                            Restaurant.state,
+                            User.name,
+                            User.email,
+                        )
+                    )
+                )
+            )
         if cuisine:
             query = query.filter(Restaurant.cuisine_type == cuisine)
         if location:
-            query = query.filter(or_(*( (Restaurant.city == city) & (Restaurant.state == state)
-                for _, city, state in options if ", ".join(part for part in (city, state) if part) == location)))
+            query = query.filter(
+                or_(
+                    *(
+                        (Restaurant.city == city) & (Restaurant.state == state)
+                        for _, city, state in options
+                        if ", ".join(part for part in (city, state) if part) == location
+                    )
+                )
+            )
         if status:
             if status not in {RestaurantStatus.APPROVED.value, RestaurantStatus.SUSPENDED.value}:
                 raise HTTPException(422, "Invalid restaurant status.")
             query = query.filter(Restaurant.status == status)
         total = query.count()
-        ordering = Restaurant.name.asc() if sort == "name" else (Restaurant.created_at.asc() if sort == "oldest" else Restaurant.created_at.desc())
+        ordering = (
+            Restaurant.name.asc()
+            if sort == "name"
+            else (Restaurant.created_at.asc() if sort == "oldest" else Restaurant.created_at.desc())
+        )
         records = query.order_by(ordering, Restaurant.id).offset((page - 1) * page_size).limit(page_size).all()
     items = [
         {
             "id": str(restaurant.id),
             "name": restaurant.name,
             "cuisine_type": restaurant.cuisine_type,
-            "location": ", ".join(
-                part for part in (restaurant.city, restaurant.state) if part
-            ),
+            "location": ", ".join(part for part in (restaurant.city, restaurant.state) if part),
             "status": restaurant.status.value,
             "manager": {
                 "id": str(manager.id),
@@ -129,17 +193,38 @@ def list_restaurants(
 
     if not isinstance(page, int):
         return items
-    return {"items": items, "total": total, "page": page, "page_size": page_size,
-            "cuisines": cuisines, "locations": locations}
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "cuisines": cuisines,
+        "locations": locations,
+    }
 
 
 @router.get("/{restaurant_id}/menu")
-def admin_restaurant_menu(restaurant_id: uuid.UUID, admin: User = Depends(current_admin), db: Session = Depends(get_db),
-    page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100), search: str = "",
-    category_id: uuid.UUID | None = None, availability: str = Query("ALL", pattern="^(ALL|AVAILABLE|UNAVAILABLE)$"),
-    sort: str = Query("name", pattern="^(name|name-desc|price-low|price-high)$")):
-    return menu_page(db, restaurant_id, page=page, page_size=page_size, search=search,
-                     category_id=category_id, availability=availability, sort=sort)
+def admin_restaurant_menu(
+    restaurant_id: uuid.UUID,
+    admin: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    search: str = "",
+    category_id: uuid.UUID | None = None,
+    availability: str = Query("ALL", pattern="^(ALL|AVAILABLE|UNAVAILABLE)$"),
+    sort: str = Query("name", pattern="^(name|name-desc|price-low|price-high)$"),
+):
+    return menu_page(
+        db,
+        restaurant_id,
+        page=page,
+        page_size=page_size,
+        search=search,
+        category_id=category_id,
+        availability=availability,
+        sort=sort,
+    )
 
 
 @router.get("/{restaurant_id}", response_model=dict)
@@ -168,22 +253,23 @@ def get_restaurant_details(
         .order_by(RestaurantDocument.created_at.asc())
         .all()
     )
-    hours = (
-        db.query(RestaurantHours)
-        .filter(RestaurantHours.restaurant_id == restaurant.id)
-        .all()
-    )
+    hours = db.query(RestaurantHours).filter(RestaurantHours.restaurant_id == restaurant.id).all()
     weekday_order = {
         day: index
-        for index, day in enumerate(
-            ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-        )
+        for index, day in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"))
     }
     hours.sort(key=lambda hour: weekday_order.get(hour.day_of_week.lower(), len(weekday_order)))
     menu_categories = (
-        db.query(Category).options(selectinload(Category.foods).selectinload(Food.variants), selectinload(Category.foods).selectinload(Food.image))
+        db.query(Category)
+        .options(
+            selectinload(Category.foods).selectinload(Food.variants),
+            selectinload(Category.foods).selectinload(Food.image),
+        )
         .filter(Category.restaurant_id == restaurant.id, Category.deleted_at.is_(None))
-        .order_by(Category.display_order, Category.name).all() if include_menu else []
+        .order_by(Category.display_order, Category.name)
+        .all()
+        if include_menu
+        else []
     )
 
     return {
@@ -219,16 +305,30 @@ def get_restaurant_details(
         ],
         "menu": [
             {
-                "id": str(category.id), "name": category.name, "is_active": category.is_active,
+                "id": str(category.id),
+                "name": category.name,
+                "is_active": category.is_active,
                 "foods": [
                     {
-                        "id": str(food.id), "name": food.name, "description": food.description,
+                        "id": str(food.id),
+                        "name": food.name,
+                        "description": food.description,
                         "is_available": food.is_available,
                         "restaurant_name": restaurant.name,
                         "image_url": food.image.image_url if food.image else None,
-                        "variants": [{"id": str(item.id), "name": item.name, "price": float(item.price), "is_available": item.is_available} for item in food.variants if item.deleted_at is None],
+                        "variants": [
+                            {
+                                "id": str(item.id),
+                                "name": item.name,
+                                "price": float(item.price),
+                                "is_available": item.is_available,
+                            }
+                            for item in food.variants
+                            if item.deleted_at is None
+                        ],
                     }
-                    for food in category.foods if food.deleted_at is None
+                    for food in category.foods
+                    if food.deleted_at is None
                 ],
             }
             for category in menu_categories
@@ -239,7 +339,13 @@ def get_restaurant_details(
                 "enabled": hour.enabled,
                 "opens": hour.open_time.strftime("%H:%M") if hour.open_time else None,
                 "closes": hour.close_time.strftime("%H:%M") if hour.close_time else None,
-                "periods": hour.periods if hour.periods is not None else ([{"opens": hour.open_time.strftime("%H:%M"), "closes": hour.close_time.strftime("%H:%M")}] if hour.enabled and hour.open_time and hour.close_time else []),
+                "periods": hour.periods
+                if hour.periods is not None
+                else (
+                    [{"opens": hour.open_time.strftime("%H:%M"), "closes": hour.close_time.strftime("%H:%M")}]
+                    if hour.enabled and hour.open_time and hour.close_time
+                    else []
+                ),
             }
             for hour in hours
         ],

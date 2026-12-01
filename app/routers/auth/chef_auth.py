@@ -1,12 +1,11 @@
-import uuid
-
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
-from app.core.security import create_access_token, decode_access_token, verify_secret, session_is_current, validate_new_password
+from app.core.security import create_access_token, verify_secret, validate_new_password
 from app.db.database import get_db
+from app.dependencies.auth import ACCESS_COOKIE, current_chef  # noqa: F401 - re-exported
 from app.models.restaurant import Restaurant, RestaurantStatus
 from app.models.menu import Category, Food
 from app.models.user import AccountStatus, User, UserRole
@@ -15,7 +14,6 @@ from app.services.password_change import save_password
 
 router = APIRouter(prefix="/api/auth/chef", tags=["chef authentication"])
 session_router = APIRouter(tags=["chef sessions"])
-ACCESS_COOKIE = "dinebook_access_token"
 
 
 class ChefLoginRequest(BaseModel):
@@ -37,46 +35,6 @@ class ChefChangePasswordRequest(BaseModel):
         if self.confirm_password is not None and self.password != self.confirm_password:
             raise ValueError("Passwords do not match.")
         return self
-
-
-def current_chef(
-    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-    db: Session = Depends(get_db),
-    request: Request = None,
-) -> User:
-    unauthorized = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Please sign in as a chef to continue.",
-    )
-    if not token:
-        raise unauthorized
-
-    try:
-        claims = decode_access_token(token)
-        subject = claims.get("sub")
-        chef_id = uuid.UUID(subject)
-    except (ValueError, TypeError):
-        raise unauthorized
-
-    chef = (
-        db.query(User)
-        .filter(User.id == chef_id, User.role == UserRole.CHEF)
-        .first()
-    )
-    if (
-        chef is None
-        or chef.status != AccountStatus.ACTIVE
-        or not chef.is_active
-        or not chef.email_verified
-        or not session_is_current(claims, chef)
-    ):
-        raise unauthorized
-    restaurant = db.query(Restaurant).filter(Restaurant.manager_id == chef.manager_id).first()
-    if restaurant is not None and restaurant.status == RestaurantStatus.SUSPENDED:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This restaurant has been suspended.")
-    if chef.must_change_password and (request is None or request.url.path not in {"/api/chef/me", "/api/auth/chef/change-password"}):
-        raise HTTPException(status_code=403, detail="Change your temporary password before using the chef portal.")
-    return chef
 
 
 def chef_profile(chef: User, db: Session | None = None) -> dict:
@@ -103,12 +61,7 @@ def login_chef(
     db: Session = Depends(get_db),
 ) -> dict:
     email = str(payload.email).strip().lower()
-    chef = (
-        db.query(User)
-        .filter(User.email == email, User.role == UserRole.CHEF)
-        .with_for_update()
-        .first()
-    )
+    chef = db.query(User).filter(User.email == email, User.role == UserRole.CHEF).with_for_update().first()
 
     if chef is None or not verify_secret(payload.password, chef.password_hash):
         raise HTTPException(
@@ -125,11 +78,7 @@ def login_chef(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your chef account has been rejected.",
         )
-    if (
-        chef.status != AccountStatus.ACTIVE
-        or not chef.is_active
-        or not chef.email_verified
-    ):
+    if chef.status != AccountStatus.ACTIVE or not chef.is_active or not chef.email_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your chef account is not active.",
@@ -142,7 +91,7 @@ def login_chef(
     if chef.chef_invite_expired:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Your chef invitation has expired. Ask your manager to resend it."
+            detail="Your chef invitation has expired. Ask your manager to resend it.",
         )
 
     if chef.chef_invite_expires_at is not None:
@@ -173,7 +122,9 @@ def change_chef_password(
     chef: User = Depends(current_chef),
     db: Session = Depends(get_db),
 ) -> dict:
-    if not chef.must_change_password and (not payload.current_password or not verify_secret(payload.current_password, chef.password_hash)):
+    if not chef.must_change_password and (
+        not payload.current_password or not verify_secret(payload.current_password, chef.password_hash)
+    ):
         raise HTTPException(status_code=400, detail="Enter your current password to change it.")
     if verify_secret(payload.password, chef.password_hash):
         raise HTTPException(status_code=422, detail="Choose a password different from your current password.")
@@ -182,22 +133,22 @@ def change_chef_password(
 
 
 @session_router.get("/api/chef/me", response_model=dict)
-def get_current_chef(
-    chef: User = Depends(current_chef), db: Session = Depends(get_db)
-) -> dict:
+def get_current_chef(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> dict:
     return chef_profile(chef, db)
 
 
 @session_router.get("/api/chef/menu", response_model=list[dict])
-def get_chef_menu(
-    chef: User = Depends(current_chef), db: Session = Depends(get_db)
-) -> list[dict]:
+def get_chef_menu(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> list[dict]:
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == chef.manager_id).first()
     if restaurant is None:
         return []
 
     categories = (
-        db.query(Category).options(selectinload(Category.foods).selectinload(Food.variants), selectinload(Category.foods).selectinload(Food.image))
+        db.query(Category)
+        .options(
+            selectinload(Category.foods).selectinload(Food.variants),
+            selectinload(Category.foods).selectinload(Food.image),
+        )
         .filter(
             Category.restaurant_id == restaurant.id,
             Category.is_active.is_(True),
@@ -219,8 +170,14 @@ def get_chef_menu(
                     "restaurant_name": restaurant.name,
                     "image_url": food.image.image_url if food.image else None,
                     "variants": [
-                        {"id": str(variant.id), "name": variant.name, "price": float(variant.price), "is_available": variant.is_available}
-                        for variant in food.variants if variant.deleted_at is None
+                        {
+                            "id": str(variant.id),
+                            "name": variant.name,
+                            "price": float(variant.price),
+                            "is_available": variant.is_available,
+                        }
+                        for variant in food.variants
+                        if variant.deleted_at is None
                     ],
                 }
                 for food in category.foods

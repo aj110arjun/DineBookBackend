@@ -17,14 +17,16 @@ def get_profile(customer: User = Depends(current_customer)) -> User:
 
 
 @router.patch("", response_model=CustomerResponse)
-def patch_profile(payload: CustomerProfileUpdate, customer: User = Depends(current_customer),
-                  db: Session = Depends(get_db)) -> User:
+def patch_profile(
+    payload: CustomerProfileUpdate, customer: User = Depends(current_customer), db: Session = Depends(get_db)
+) -> User:
     return customer_profile.update_profile(db, customer, payload)
 
 
 @router.post("/avatar", response_model=CustomerResponse)
-def upload_avatar(image: UploadFile = File(...), customer: User = Depends(current_customer),
-                  db: Session = Depends(get_db)) -> User:
+def upload_avatar(
+    image: UploadFile = File(...), customer: User = Depends(current_customer), db: Session = Depends(get_db)
+) -> User:
     return customer_profile.replace_avatar(db, customer, image)
 
 

@@ -4,7 +4,7 @@ from html import escape
 
 from fastapi import HTTPException
 
-from app.core.config import settings
+from app.core.config import reveal, settings
 
 
 def send_branded_email(
@@ -69,7 +69,7 @@ def send_branded_email(
             if settings.smtp_use_tls:
                 smtp.starttls()
             if settings.smtp_username:
-                smtp.login(settings.smtp_username, settings.smtp_password or "")
+                smtp.login(settings.smtp_username, reveal(settings.smtp_password) or "")
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException) as exc:
         raise HTTPException(status_code=503, detail=error_detail) from exc

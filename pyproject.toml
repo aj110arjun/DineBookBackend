@@ -1,0 +1,62 @@
+# Tool configuration only; runtime dependencies stay in requirements.txt.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+# Correctness (pyflakes, bugbear), syntax/statement errors and Bandit-style
+# security checks. Style-only legacy patterns are listed below as debt.
+select = ["E4", "E7", "E9", "F", "B", "S"]
+ignore = [
+    "B008",  # FastAPI's Depends()/Query() in defaults is the framework idiom
+    "B904",  # legacy `raise HTTPException` inside except; tracked as debt
+    "B905",  # zip(strict=) — legacy loops over equal-length lists
+    "E731",  # two legacy lambda assignments; tracked as debt
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S311"]
+# PDF builders call nested helpers within the same loop iteration (not late binding).
+"app/services/admin_ledger_exports.py" = ["B023"]
+"app/services/manager_ledger_exports.py" = ["B023"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = false
+check_untyped_defs = false
+plugins = []
+
+# Refactored / new modules are held to a strict standard; the rest of the
+# legacy code base is checked at the default level and tracked as debt.
+[[tool.mypy.overrides]]
+module = [
+    "app.core.config",
+    "app.db.database",
+    "app.dependencies.*",
+    "app.services.razorpay",
+    "app.services.reservation_booking",
+    "app.services.reservation_expiry",
+]
+disallow_untyped_defs = true
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider -o faulthandler_timeout=60"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+skip_empty = true
+show_missing = false
+
+[tool.bandit]
+exclude_dirs = ["tests", "alembic", ".venv", "venv"]

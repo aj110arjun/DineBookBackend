@@ -1,4 +1,5 @@
 """Manager-owned listing edits; verification documents and statuses are immutable."""
+
 import io
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
@@ -28,33 +29,81 @@ def owned_restaurant(db, manager, *, lock=False):
 
 
 def restaurant_details(db, restaurant, *, now=None):
-    documents = db.query(RestaurantDocument.id, RestaurantDocument.document_type,
-                         RestaurantDocument.file_name, RestaurantDocument.created_at).filter(
-        RestaurantDocument.restaurant_id == restaurant.id,
-        RestaurantDocument.document_type != RestaurantDocumentType.BRANDING_IMAGE,
-    ).order_by(RestaurantDocument.created_at, RestaurantDocument.id).limit(50).all()
-    primary = db.query(RestaurantDocument.file_path).filter(
-        RestaurantDocument.restaurant_id == restaurant.id,
-        RestaurantDocument.document_type == RestaurantDocumentType.BRANDING_IMAGE,
-    ).order_by(RestaurantDocument.created_at, RestaurantDocument.id).first()
+    documents = (
+        db.query(
+            RestaurantDocument.id,
+            RestaurantDocument.document_type,
+            RestaurantDocument.file_name,
+            RestaurantDocument.created_at,
+        )
+        .filter(
+            RestaurantDocument.restaurant_id == restaurant.id,
+            RestaurantDocument.document_type != RestaurantDocumentType.BRANDING_IMAGE,
+        )
+        .order_by(RestaurantDocument.created_at, RestaurantDocument.id)
+        .limit(50)
+        .all()
+    )
+    primary = (
+        db.query(RestaurantDocument.file_path)
+        .filter(
+            RestaurantDocument.restaurant_id == restaurant.id,
+            RestaurantDocument.document_type == RestaurantDocumentType.BRANDING_IMAGE,
+        )
+        .order_by(RestaurantDocument.created_at, RestaurantDocument.id)
+        .first()
+    )
     branding = primary.file_path if primary else None
     # Branding is public imagery; private verification file URLs never leave this API.
     if branding and not branding.startswith("https://"):
         branding = None
     local = (now or datetime.now(timezone.utc)).astimezone(RESTAURANT_TIMEZONE)
     periods, exception = effective_periods(db, restaurant.id, local.date())
-    configured = exception is not None or db.query(RestaurantHours.id).filter(
-        RestaurantHours.restaurant_id == restaurant.id).first() is not None
+    configured = (
+        exception is not None
+        or db.query(RestaurantHours.id).filter(RestaurantHours.restaurant_id == restaurant.id).first() is not None
+    )
     clock = local.strftime("%H:%M")
-    is_open = (restaurant.status == RestaurantStatus.APPROVED and
-               any(period["opens"] <= clock < period["closes"] for period in periods)) if configured else None
-    data = {field: getattr(restaurant, field) for field in (
-        "id", "name", "description", "cuisine_type", "email", "phone", "address", "city", "state", "pin_code",
-        "latitude", "longitude", "status", "created_at", "updated_at")}
-    return RestaurantDetails(**data, branding_image_url=branding,
+    is_open = (
+        (
+            restaurant.status == RestaurantStatus.APPROVED
+            and any(period["opens"] <= clock < period["closes"] for period in periods)
+        )
+        if configured
+        else None
+    )
+    data = {
+        field: getattr(restaurant, field)
+        for field in (
+            "id",
+            "name",
+            "description",
+            "cuisine_type",
+            "email",
+            "phone",
+            "address",
+            "city",
+            "state",
+            "pin_code",
+            "latitude",
+            "longitude",
+            "status",
+            "created_at",
+            "updated_at",
+        )
+    }
+    return RestaurantDetails(
+        **data,
+        branding_image_url=branding,
         documents=documents,
-        operation={"date": local.date(), "timezone": str(RESTAURANT_TIMEZONE), "is_open_now": is_open,
-                   "schedule_configured": configured, "periods": periods})
+        operation={
+            "date": local.date(),
+            "timezone": str(RESTAURANT_TIMEZONE),
+            "is_open_now": is_open,
+            "schedule_configured": configured,
+            "periods": periods,
+        },
+    )
 
 
 def update_restaurant(db, manager, payload):
@@ -76,20 +125,35 @@ def replace_branding(db, manager, image):
         raise HTTPException(503, "Restaurant image uploads are currently unavailable.")
     public_id = None
     try:
-        result = upload_file(io.BytesIO(content), folder=f"dinebook/restaurants/{restaurant.id}/branding", resource_type="image")
+        result = upload_file(
+            io.BytesIO(content), folder=f"dinebook/restaurants/{restaurant.id}/branding", resource_type="image"
+        )
         public_id, url = result.get("public_id"), result.get("secure_url")
-        if (not isinstance(public_id, str) or not 1 <= len(public_id) <= 255 or
-                not isinstance(url, str) or not url.startswith("https://") or len(url) > 500):
+        if (
+            not isinstance(public_id, str)
+            or not 1 <= len(public_id) <= 255
+            or not isinstance(url, str)
+            or not url.startswith("https://")
+            or len(url) > 500
+        ):
             raise ValueError("Incomplete image provider response")
         restaurant = owned_restaurant(db, manager, lock=True)
-        primary = db.query(RestaurantDocument).filter(
-            RestaurantDocument.restaurant_id == restaurant.id,
-            RestaurantDocument.document_type == RestaurantDocumentType.BRANDING_IMAGE,
-        ).order_by(RestaurantDocument.created_at, RestaurantDocument.id).with_for_update().first()
+        primary = (
+            db.query(RestaurantDocument)
+            .filter(
+                RestaurantDocument.restaurant_id == restaurant.id,
+                RestaurantDocument.document_type == RestaurantDocumentType.BRANDING_IMAGE,
+            )
+            .order_by(RestaurantDocument.created_at, RestaurantDocument.id)
+            .with_for_update()
+            .first()
+        )
         filename = PurePosixPath((image.filename or "restaurant-image").replace("\\", "/")).name
         filename = "".join(character for character in filename if character.isprintable())[:255] or "restaurant-image"
         if primary is None:
-            primary = RestaurantDocument(restaurant_id=restaurant.id, document_type=RestaurantDocumentType.BRANDING_IMAGE)
+            primary = RestaurantDocument(
+                restaurant_id=restaurant.id, document_type=RestaurantDocumentType.BRANDING_IMAGE
+            )
             db.add(primary)
         primary.file_name, primary.file_path = filename, url
         restaurant.updated_at = datetime.now(timezone.utc)

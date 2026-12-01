@@ -67,6 +67,7 @@ class RestaurantProfileUpdate(BaseModel):
     @classmethod
     def valid_postcode(cls, value):
         import re
+
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 -]{1,8}[A-Za-z0-9]", value):
             raise ValueError("Enter a valid PIN or ZIP code (3–10 characters).")
         return value

@@ -1,4 +1,5 @@
 """Bounded, restaurant-local dashboard contract. Money is serialized as decimals."""
+
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal

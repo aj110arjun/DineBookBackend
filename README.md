@@ -45,6 +45,36 @@ venv/bin/python -m uvicorn app.main:app --reload
 
 The API listens on `http://127.0.0.1:8000`. Interactive docs are at `/docs`, OpenAPI JSON is at `/openapi.json`, and the health endpoint is `/api/health`. Schema setup is migration-driven; starting the API does not create tables.
 
+## Engineering documentation
+
+Start with [`docs/engineering/`](docs/engineering/):
+
+| Document | Contents |
+| --- | --- |
+| [ARCHITECTURE.md](docs/engineering/ARCHITECTURE.md) | Layers, request flow, middleware order, background work |
+| [CODING_STANDARDS.md](docs/engineering/CODING_STANDARDS.md) | Style, typing, thin routers, transactions, errors |
+| [AUTH.md](docs/engineering/AUTH.md) | Session cookie, four portal dependencies, CSRF/CORS |
+| [RESERVATIONS.md](docs/engineering/RESERVATIONS.md) | Booking lifecycle, holds, payments, concurrency guarantees |
+| [DATABASE.md](docs/engineering/DATABASE.md) | Schema conventions, migration guidelines, proposed migrations |
+| [ENVIRONMENT.md](docs/engineering/ENVIRONMENT.md) | Every environment variable (names and purpose only) |
+| [TESTING.md](docs/engineering/TESTING.md) | Isolated test database, running lint/type/test/security checks |
+| [DEPLOYMENT.md](docs/engineering/DEPLOYMENT.md) | Deployment steps and checklist |
+| [AUDIT-2026-12-01.md](docs/engineering/AUDIT-2026-12-01.md) / [REFACTOR_REPORT-2026-12-01.md](docs/engineering/REFACTOR_REPORT-2026-12-01.md) | Code-quality audit and what changed |
+
+## Quality checks
+
+```bash
+venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
+venv/bin/ruff check app tests
+venv/bin/ruff format --check .
+venv/bin/mypy app
+venv/bin/bandit -c pyproject.toml -r app
+venv/bin/pip-audit -r requirements.txt
+TEST_DATABASE_URL=postgresql+psycopg://dinebook_test@127.0.0.1:55432/dinebook_test venv/bin/python -m pytest --cov
+```
+
+Database tests run only against a local database whose name contains `test` (see [TESTING.md](docs/engineering/TESTING.md)); without `TEST_DATABASE_URL` they are skipped.
+
 ## Operating hours and availability
 
 Manager endpoints under `/api/manager/operating-hours` manage weekly schedules and date exceptions. Chef service hours are read-only at `/api/chef/service-hours`; public weekly/date-specific hours are available at `/api/customer/restaurants/{restaurant_id}/operating-hours`; administrators can inspect schedules and slots under `/api/admin/restaurants/{restaurant_id}/`. Existing single-window weekday schedules remain valid until a manager saves the expanded schedule. Exceptions replace weekly hours for their full date range, and overlapping exceptions or periods are rejected. A schedule change that conflicts with active reservations requires explicit confirmation; reservation records remain intact.
@@ -169,7 +199,8 @@ venv/bin/alembic upgrade head
 DineBookBackend/
 ├── app/
 │   ├── core/          # Settings, JWT/password helpers, SMTP, Cloudinary
-│   ├── db/            # SQLAlchemy engine and request sessions
+│   ├── db/            # SQLAlchemy engine, request sessions, session_scope()
+│   ├── dependencies/  # Shared FastAPI dependencies (portal authentication)
 │   ├── models/        # Users, restaurants, menu, floors, and tables
 │   ├── routers/
 │   │   ├── auth/         # Portal authentication, sessions, password recovery
@@ -179,14 +210,19 @@ DineBookBackend/
 │   │   ├── restaurants/  # Dining, operating hours, reservations, reviews
 │   │   ├── commerce/     # Orders, payments, revenue, wallets, webhooks
 │   │   └── events/       # Notifications and realtime streams
-│   └── schemas/       # Shared request/response schemas
+│   ├── schemas/       # Shared request/response schemas
+│   └── services/      # Business logic (reservation_booking, razorpay, ledgers, AI, …)
 ├── alembic/versions/  # Versioned PostgreSQL schema changes
 ├── .env.example
 ├── alembic.ini
-└── requirements.txt
+├── pyproject.toml     # Ruff, mypy, pytest, coverage, Bandit configuration
+├── requirements.txt
+└── requirements-dev.txt
 ```
 
 ## Local demo data
+
+> **Not present in this repository:** `app/seed_demo.py` and `tests/test_seed_demo.py` are referenced below but are not tracked in any branch. The description is kept for when the seeder is restored.
 
 From `DineBookBackend`, run `venv/bin/python -m app.seed_demo`. This inserts missing demo records in one transaction, preserves existing accounts and edits, and refuses to run outside development/test environments. Repeating the command does not duplicate records or reset demo passwords, dates, balances, or read notifications. No email, upload, or payment-provider requests are made.
 

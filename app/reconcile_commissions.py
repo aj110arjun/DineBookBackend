@@ -1,4 +1,5 @@
 """One-time historical commission reconciliation; preview unless --apply is supplied."""
+
 import argparse
 import json
 from decimal import Decimal
@@ -34,15 +35,21 @@ def reconcile(db, *, apply=False, backfill_rate=None):
     sync_commission_records(db, None, rate)
     db.flush()
     backfilled = db.query(PlatformCommission).count() - count_before
-    rows = db.query(PlatformCommission).filter(
-        PlatformCommission.refunded_at.is_(None)
-    ).order_by(PlatformCommission.restaurant_id, PlatformCommission.id).with_for_update().all()
+    rows = (
+        db.query(PlatformCommission)
+        .filter(PlatformCommission.refunded_at.is_(None))
+        .order_by(PlatformCommission.restaurant_id, PlatformCommission.id)
+        .with_for_update()
+        .all()
+    )
     refunded = [row for row in rows if source_refunded(db, row)]
     refunded_ids = {row.id for row in refunded}
     pending = [row for row in rows if row.payout_id is None and row.id not in refunded_ids]
     result = {
-        "applied": apply, "backfilled_records": backfilled,
-        "backfill_percent": str(rate), "pending_records": len(pending),
+        "applied": apply,
+        "backfilled_records": backfilled,
+        "backfill_percent": str(rate),
+        "pending_records": len(pending),
         "commission_to_transfer": str(money(sum((row.commission_amount for row in pending), Decimal("0")))),
         "refunded_records_to_reconcile": len(refunded),
     }
@@ -66,7 +73,9 @@ def reconcile(db, *, apply=False, backfill_rate=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Apply the previewed wallet transfers atomically")
-    parser.add_argument("--backfill-rate", type=Decimal, help="Historical percent for payments without a commission snapshot")
+    parser.add_argument(
+        "--backfill-rate", type=Decimal, help="Historical percent for payments without a commission snapshot"
+    )
     args = parser.parse_args()
     with SessionLocal() as db:
         try:

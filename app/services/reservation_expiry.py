@@ -1,51 +1,34 @@
-
 """Expire reservation payment holds that were not paid in time."""
 
-from datetime import datetime, timezone
+from __future__ import annotations
 
-from app.db.database import SessionLocal
-from app.models.reservation import Reservation, ReservationStatus
-from app.models.payment_values import PaymentStatus
+import asyncio
+import logging
+
+from app.core.config import settings
+from app.db.database import session_scope
+from app.services.reservation_booking import expire_overdue_holds
+
+logger = logging.getLogger(__name__)
 
 
 def expire_pending_reservations(batch_size: int = 100) -> int:
-    """Expire overdue unpaid reservations and return the number changed."""
-    now = datetime.now(timezone.utc)
-    db = SessionLocal()
+    """Expire overdue unpaid reservations in one transaction and return how many changed."""
+    with session_scope() as db:
+        return expire_overdue_holds(db, batch_size=batch_size)
 
-    try:
-        reservations = (
-            db.query(Reservation)
-            .filter(
-                Reservation.status == ReservationStatus.PENDING_PAYMENT,
-                Reservation.payment_status != PaymentStatus.PAID,
-                Reservation.hold_expires_at.is_not(None),
-                Reservation.hold_expires_at <= now,
-            )
-            .order_by(Reservation.hold_expires_at)
-            .with_for_update(skip_locked=True)
-            .limit(batch_size)
-            .all()
-        )
 
-        for reservation in reservations:
-            # Recheck after the row lock is acquired.
-            if (
-                reservation.status == ReservationStatus.PENDING_PAYMENT
-                and reservation.payment_status != PaymentStatus.PAID
-                and reservation.hold_expires_at is not None
-                and reservation.hold_expires_at <= now
-            ):
-                reservation.status = ReservationStatus.EXPIRED
-                reservation.status_reason = "Payment hold expired."
+async def run_expiry_loop(interval_seconds: int | None = None) -> None:
+    """Expire lapsed holds periodically until cancelled (started from the app lifespan).
 
-        count = len(reservations)
-        db.commit()
-        return count
-
-    except Exception:
-        db.rollback()
-        raise
-
-    finally:
-        db.close()
+    Every worker may run the loop: rows are claimed with ``FOR UPDATE SKIP LOCKED``.
+    """
+    interval = settings.reservation_expiry_interval_seconds if interval_seconds is None else interval_seconds
+    while True:
+        try:
+            expired = await asyncio.to_thread(expire_pending_reservations)
+            if expired:
+                logger.info("Expired %s unpaid reservation hold(s)", expired)
+        except Exception:
+            logger.exception("Reservation hold expiry run failed")
+        await asyncio.sleep(interval)

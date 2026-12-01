@@ -1,4 +1,3 @@
-import uuid
 import secrets
 import json
 import logging
@@ -12,11 +11,12 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import reveal, settings
 from app.core.email import send_branded_email
 from app.core.otp import verification_code_expired
-from app.core.security import create_access_token, decode_access_token, hash_password, verify_secret, session_is_current, validate_new_password
+from app.core.security import create_access_token, hash_password, verify_secret, validate_new_password
 from app.db.database import get_db
+from app.dependencies.auth import ACCESS_COOKIE, current_customer  # noqa: F401 - re-exported
 from app.models.user import AccountStatus, EmailVerificationCode, User, UserRole
 from app.schemas.customer import CustomerRegisterRequest, CustomerResponse
 from app.schemas.password_change import PasswordChangeRequest
@@ -24,7 +24,6 @@ from app.services.password_change import save_password
 
 router = APIRouter(prefix="/api/auth/customer", tags=["customer authentication"])
 session_router = APIRouter(tags=["customer sessions"])
-ACCESS_COOKIE = "dinebook_access_token"
 GOOGLE_STATE_COOKIE = "dinebook_google_oauth_state"
 GOOGLE_PARENT_ORIGIN_COOKIE = "dinebook_google_oauth_parent_origin"
 
@@ -72,10 +71,13 @@ class CustomerPasswordChangeRequest(PasswordChangeRequest):
 
 def send_verification_email(email: str, code: str) -> None:
     send_branded_email(
-        to=email, subject="Your DineBook confirmation code", title="Confirm your email",
+        to=email,
+        subject="Your DineBook confirmation code",
+        title="Confirm your email",
         intro="Thanks for signing up for DineBook. Enter this code to confirm your email address.",
         detail="This confirmation code expires in 2 minutes. If you didn’t create a DineBook account, you can ignore this email.",
-        highlight_label="Your confirmation code", highlight_value=code,
+        highlight_label="Your confirmation code",
+        highlight_value=code,
         plain_text=f"Your DineBook confirmation code is {code}. It expires in 2 minutes.",
         error_detail="We couldn’t send the confirmation email. Please try again.",
     )
@@ -85,7 +87,9 @@ def issue_verification_code(db: Session, email: str) -> None:
     code = f"{secrets.randbelow(1_000_000):06d}"
     record = db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).first()
     if record is None:
-        record = EmailVerificationCode(email=email, code_hash=hash_password(code), expires_at=datetime.now(timezone.utc) + timedelta(minutes=2))
+        record = EmailVerificationCode(
+            email=email, code_hash=hash_password(code), expires_at=datetime.now(timezone.utc) + timedelta(minutes=2)
+        )
         db.add(record)
     else:
         record.code_hash = hash_password(code)
@@ -96,10 +100,13 @@ def issue_verification_code(db: Session, email: str) -> None:
 
 def send_password_reset_email(email: str, code: str) -> None:
     send_branded_email(
-        to=email, subject="Your DineBook password reset code", title="Reset your password",
+        to=email,
+        subject="Your DineBook password reset code",
+        title="Reset your password",
         intro="We received a request to reset the password for your DineBook account.",
         detail="This reset code expires in 2 minutes. If you didn’t request a password reset, ignore this email and your password will remain unchanged.",
-        highlight_label="Your reset code", highlight_value=code,
+        highlight_label="Your reset code",
+        highlight_value=code,
         plain_text=f"Your DineBook password reset code is {code}. It expires in 2 minutes.",
         error_detail="We couldn’t send the reset email. Please try again.",
     )
@@ -148,31 +155,13 @@ def reset_customer_password(payload: CustomerPasswordResetRequest, db: Session =
     return {"message": "Your password has been reset. You can now sign in."}
 
 
-def current_customer(
-    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-    db: Session = Depends(get_db),
-) -> User:
-    unauthorized = HTTPException(status_code=401, detail="Please sign in to continue.")
-    if not token:
-        raise unauthorized
-    try:
-        claims = decode_access_token(token)
-        customer_id = uuid.UUID(claims.get("sub"))
-    except (ValueError, TypeError, AttributeError):
-        raise unauthorized
-    customer = db.query(User).filter(User.id == customer_id, User.role == UserRole.CUSTOMER).first()
-    if customer is None or customer.status != AccountStatus.ACTIVE or not customer.is_active or not customer.email_verified or not session_is_current(claims, customer):
-        raise unauthorized
-    # Registration verification does not provide a verified email-change flow.
-    customer.can_change_email = False
-    customer.auth_method = claims.get("auth_method")
-    customer.can_change_password = customer.auth_method != "google"
-    return customer
-
-
 @router.post("/change-password")
-def change_customer_password(payload: CustomerPasswordChangeRequest, response: Response,
-                             customer: User = Depends(current_customer), db: Session = Depends(get_db)) -> dict:
+def change_customer_password(
+    payload: CustomerPasswordChangeRequest,
+    response: Response,
+    customer: User = Depends(current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
     if not customer.can_change_password:
         raise HTTPException(status_code=403, detail="Manage your password through your Google account.")
     if not verify_secret(payload.current_password, customer.password_hash):
@@ -191,7 +180,15 @@ def login_customer(payload: CustomerLoginRequest, response: Response, db: Sessio
     if not customer.email_verified:
         raise HTTPException(status_code=403, detail="Confirm your email address before signing in.")
     token, _ = create_access_token(str(customer.id), auth_method="password")
-    response.set_cookie(ACCESS_COOKIE, token, max_age=settings.jwt_expire_minutes * 60, httponly=True, secure=settings.auth_cookie_secure, samesite="lax", path="/")
+    response.set_cookie(
+        ACCESS_COOKIE,
+        token,
+        max_age=settings.jwt_expire_minutes * 60,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="lax",
+        path="/",
+    )
     customer.can_change_email = False
     customer.can_change_password = True
     return customer
@@ -206,47 +203,66 @@ def google_login(request: Request):
         allowed_origins.add(settings.frontend_public_url.rstrip("/"))
     origin_header = request.headers.get("origin") or request.headers.get("referer") or ""
     parsed_origin = urllib.parse.urlsplit(origin_header)
-    request_origin = f"{parsed_origin.scheme}://{parsed_origin.netloc}".rstrip("/") if parsed_origin.scheme and parsed_origin.netloc else ""
+    request_origin = (
+        f"{parsed_origin.scheme}://{parsed_origin.netloc}".rstrip("/")
+        if parsed_origin.scheme and parsed_origin.netloc
+        else ""
+    )
     if request_origin not in allowed_origins:
         forwarded_host = request.headers.get("x-forwarded-host", "")
         forwarded_proto = request.headers.get("x-forwarded-proto", "")
-        forwarded_origin = f"{forwarded_proto}://{forwarded_host}".rstrip("/") if forwarded_host and forwarded_proto else ""
+        forwarded_origin = (
+            f"{forwarded_proto}://{forwarded_host}".rstrip("/") if forwarded_host and forwarded_proto else ""
+        )
         request_origin = forwarded_origin
     frontend_origin = request_origin if request_origin in allowed_origins else settings.frontend_url.rstrip("/")
     redirect_uri = settings.google_redirect_uri
     state = secrets.token_urlsafe(32)
-    query = urllib.parse.urlencode({
-        "client_id": settings.google_client_id,
-        "redirect_uri": redirect_uri,
-        "response_type": "code",
-        # Keep Google authentication limited to identity data. In particular,
-        # do not request Calendar access here: that sensitive scope makes a
-        # testing OAuth app inaccessible to ordinary Google sign-in users.
-        "scope": "openid email profile",
-        "state": state,
-        "prompt": "select_account",
-    })
+    query = urllib.parse.urlencode(
+        {
+            "client_id": settings.google_client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            # Keep Google authentication limited to identity data. In particular,
+            # do not request Calendar access here: that sensitive scope makes a
+            # testing OAuth app inaccessible to ordinary Google sign-in users.
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        }
+    )
     redirect = RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{query}", status_code=302)
     # Attach the CSRF state cookie to the redirect response itself. FastAPI
     # discards cookies set on an injected Response when a different response
     # object (RedirectResponse) is returned.
     secure_cookie = frontend_origin.startswith("https://") or settings.auth_cookie_secure
-    redirect.set_cookie(GOOGLE_STATE_COOKIE, state, max_age=600, httponly=True,
-                        secure=secure_cookie, samesite="lax", path="/")
+    redirect.set_cookie(
+        GOOGLE_STATE_COOKIE, state, max_age=600, httponly=True, secure=secure_cookie, samesite="lax", path="/"
+    )
     # Remember only the approved frontend origin for the popup result. The
     # redirect URI itself is server configuration and must not be inferred from
     # a request header when exchanging the authorization code.
-    redirect.set_cookie(GOOGLE_PARENT_ORIGIN_COOKIE, frontend_origin, max_age=600, httponly=True,
-                        secure=secure_cookie, samesite="lax", path="/")
+    redirect.set_cookie(
+        GOOGLE_PARENT_ORIGIN_COOKIE,
+        frontend_origin,
+        max_age=600,
+        httponly=True,
+        secure=secure_cookie,
+        samesite="lax",
+        path="/",
+    )
     return redirect
 
 
 @router.get("/google/callback")
-def google_callback(code: str | None = None, state: str | None = None,
-                    error: str | None = None,
-                    oauth_state: str | None = Cookie(default=None, alias=GOOGLE_STATE_COOKIE),
-                    oauth_parent_origin: str | None = Cookie(default=None, alias=GOOGLE_PARENT_ORIGIN_COOKIE),
-                    db: Session = Depends(get_db)):
+def google_callback(
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    oauth_state: str | None = Cookie(default=None, alias=GOOGLE_STATE_COOKIE),
+    oauth_parent_origin: str | None = Cookie(default=None, alias=GOOGLE_PARENT_ORIGIN_COOKIE),
+    db: Session = Depends(get_db),
+):
     allowed_origins = {settings.frontend_url.rstrip("/")}
     if settings.frontend_public_url:
         allowed_origins.add(settings.frontend_public_url.rstrip("/"))
@@ -270,12 +286,17 @@ if (window.opener) {{
 </script></body></html>"""
         result = HTMLResponse(content=content)
         if token:
-            result.set_cookie(ACCESS_COOKIE, token, max_age=settings.jwt_expire_minutes * 60,
-                              httponly=True, secure=secure_cookie, samesite="lax", path="/")
-        result.delete_cookie(GOOGLE_STATE_COOKIE, path="/", httponly=True,
-                             secure=secure_cookie, samesite="lax")
-        result.delete_cookie(GOOGLE_PARENT_ORIGIN_COOKIE, path="/", httponly=True,
-                             secure=secure_cookie, samesite="lax")
+            result.set_cookie(
+                ACCESS_COOKIE,
+                token,
+                max_age=settings.jwt_expire_minutes * 60,
+                httponly=True,
+                secure=secure_cookie,
+                samesite="lax",
+                path="/",
+            )
+        result.delete_cookie(GOOGLE_STATE_COOKIE, path="/", httponly=True, secure=secure_cookie, samesite="lax")
+        result.delete_cookie(GOOGLE_PARENT_ORIGIN_COOKIE, path="/", httponly=True, secure=secure_cookie, samesite="lax")
         return result
 
     if error == "access_denied":
@@ -288,16 +309,18 @@ if (window.opener) {{
     try:
         token_request = urllib.request.Request(
             "https://oauth2.googleapis.com/token",
-            data=urllib.parse.urlencode({
-                "code": code,
-                "client_id": settings.google_client_id,
-                "client_secret": settings.google_client_secret,
-                "redirect_uri": redirect_uri,
-                "grant_type": "authorization_code",
-            }).encode(),
+            data=urllib.parse.urlencode(
+                {
+                    "code": code,
+                    "client_id": settings.google_client_id,
+                    "client_secret": reveal(settings.google_client_secret),
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                }
+            ).encode(),
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        with urllib.request.urlopen(token_request, timeout=10) as result:
+        with urllib.request.urlopen(token_request, timeout=10) as result:  # noqa: S310 - fixed Google https URL  # nosec B310
             token_data = json.loads(result.read())
         id_token = token_data.get("id_token")
         if not id_token:
@@ -305,7 +328,7 @@ if (window.opener) {{
         token_info_request = urllib.request.Request(
             "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode({"id_token": id_token}),
         )
-        with urllib.request.urlopen(token_info_request, timeout=10) as result:
+        with urllib.request.urlopen(token_info_request, timeout=10) as result:  # noqa: S310 - fixed Google https URL  # nosec B310
             profile = json.loads(result.read())
         if profile.get("aud") != settings.google_client_id:
             raise ValueError("Google ID token has an unexpected audience")
@@ -395,7 +418,9 @@ def register_customer(payload: CustomerRegisterRequest, db: Session = Depends(ge
         raise
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists."
+        ) from exc
     db.refresh(customer)
     return customer
 
@@ -405,13 +430,19 @@ def verify_customer_email(payload: CustomerEmailCodeRequest, db: Session = Depen
     email = str(payload.email).strip().lower()
     customer = db.query(User).filter(User.email == email, User.role == UserRole.CUSTOMER).first()
     if customer is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No customer account was found for this email.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No customer account was found for this email."
+        )
     verification = db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).first()
     now = datetime.now(timezone.utc)
     if verification is None or verification_code_expired(verification.expires_at, now):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That confirmation code has expired. Request a new code.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="That confirmation code has expired. Request a new code."
+        )
     if customer.email_verified:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email address is already confirmed. Sign in to continue.")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="This email address is already confirmed. Sign in to continue."
+        )
     if not verify_secret(payload.code, verification.code_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That confirmation code is incorrect.")
     customer.email_verified = True
@@ -425,7 +456,9 @@ def resend_customer_verification(payload: CustomerEmailRequest, db: Session = De
     email = str(payload.email).strip().lower()
     customer = db.query(User).filter(User.email == email, User.role == UserRole.CUSTOMER).first()
     if customer is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No customer account was found for this email.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No customer account was found for this email."
+        )
     if customer.email_verified:
         return {"message": "Email address is already confirmed."}
     try:

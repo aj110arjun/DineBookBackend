@@ -29,7 +29,9 @@ class CustomerAIConversation(Base):
     __tablename__ = "customer_ai_conversations"
     __table_args__ = (Index("ix_customer_ai_owner_updated", "user_id", "updated_at"),)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
     title: Mapped[str] = mapped_column(String(100), nullable=False, default="Customer support")
     language: Mapped[str] = mapped_column(String(8), nullable=False, default="auto")
     lease_token: Mapped[str | None] = mapped_column(String(36), nullable=True)
@@ -45,7 +47,9 @@ class CustomerAITurn(Base):
         CheckConstraint("status IN ('running','complete','failed','cancelled')", name="ck_customer_ai_turn_status"),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("customer_ai_conversations.id", ondelete="CASCADE"), nullable=False, index=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customer_ai_conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     client_message_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default=AITurnStatus.RUNNING.value)
     error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
@@ -61,8 +65,12 @@ class CustomerAIMessage(Base):
         CheckConstraint("sender IN ('user','assistant')", name="ck_customer_ai_message_sender"),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("customer_ai_conversations.id", ondelete="CASCADE"), nullable=False)
-    turn_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("customer_ai_turns.id", ondelete="CASCADE"), nullable=False)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customer_ai_conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    turn_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customer_ai_turns.id", ondelete="CASCADE"), nullable=False
+    )
     sender: Mapped[str] = mapped_column(String(12), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     answer: Mapped[dict | None] = mapped_column(JSON, nullable=True)

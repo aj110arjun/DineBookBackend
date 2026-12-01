@@ -1,4 +1,5 @@
 """Authenticated, restaurant-scoped manager chat; history stays in the browser session."""
+
 import asyncio
 import uuid
 from dataclasses import dataclass
@@ -59,17 +60,24 @@ def reauthorize(context):
 async def support_status(context=Depends(support_manager)):
     available = await ollama_service.available()
     await run_in_threadpool(reauthorize, context)
-    return {"enabled": True, "ready": True, "model_available": available,
-            "restaurant_id": context.restaurant_id, "languages": ["en"],
-            "max_message_length": 1000,
-            "reply_timeout_seconds": settings.ai_support_turn_timeout_seconds + 5,
-            "support_url": settings.ai_support_contact_url}
+    return {
+        "enabled": True,
+        "ready": True,
+        "model_available": available,
+        "restaurant_id": context.restaurant_id,
+        "languages": ["en"],
+        "max_message_length": 1000,
+        "reply_timeout_seconds": settings.ai_support_turn_timeout_seconds + 5,
+        "support_url": settings.ai_support_contact_url,
+    }
 
 
 @router.post("/chat", response_model=ManagerAIResponse)
 async def manager_ai_chat(payload: ManagerAIRequest, context=Depends(support_manager)):
     if not turn_slots.acquire(blocking=False):
-        raise HTTPException(429, "Support is preparing another reply. Please try again shortly.", headers={"Retry-After": "3"})
+        raise HTTPException(
+            429, "Support is preparing another reply. Please try again shortly.", headers={"Retry-After": "3"}
+        )
     try:
         async with asyncio.timeout(settings.ai_support_turn_timeout_seconds):
             answer = await answer_manager(context, payload)

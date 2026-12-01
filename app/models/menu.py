@@ -16,20 +16,32 @@ def now_utc() -> datetime:
 class Category(Base):
     __tablename__ = "categories"
     __table_args__ = (
-        Index("uq_categories_restaurant_name_active", "restaurant_id", "name", unique=True, postgresql_where=text("deleted_at IS NULL")),
+        Index(
+            "uq_categories_restaurant_name_active",
+            "restaurant_id",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
         Index("ix_categories_restaurant_order", "restaurant_id", "display_order"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    restaurant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False)
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc, onupdate=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=now_utc, onupdate=now_utc
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    foods: Mapped[list["Food"]] = relationship(back_populates="category", cascade="all, delete-orphan", passive_deletes=True)
+    foods: Mapped[list["Food"]] = relationship(
+        back_populates="category", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class Food(Base):
@@ -37,29 +49,39 @@ class Food(Base):
     __table_args__ = (Index("ix_food_restaurant_category", "restaurant_id", "category_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    restaurant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False)
-    category_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("categories.id", ondelete="CASCADE"), nullable=False)
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
+    category_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("categories.id", ondelete="CASCADE"), nullable=False
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     is_vegetarian: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     preparation_time_minutes: Mapped[int | None] = mapped_column(Integer)
     is_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc, onupdate=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=now_utc, onupdate=now_utc
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     category: Mapped[Category] = relationship(back_populates="foods")
-    image: Mapped["FoodImage | None"] = relationship(back_populates="food", cascade="all, delete-orphan", passive_deletes=True, uselist=False)
-    variants: Mapped[list["FoodVariant"]] = relationship(back_populates="food", cascade="all, delete-orphan", passive_deletes=True, order_by="FoodVariant.created_at")
+    image: Mapped["FoodImage | None"] = relationship(
+        back_populates="food", cascade="all, delete-orphan", passive_deletes=True, uselist=False
+    )
+    variants: Mapped[list["FoodVariant"]] = relationship(
+        back_populates="food", cascade="all, delete-orphan", passive_deletes=True, order_by="FoodVariant.created_at"
+    )
 
 
 class FoodImage(Base):
     __tablename__ = "food_images"
-    __table_args__ = (
-        Index("uq_food_images_food_item_id", "food_item_id", unique=True),
-    )
+    __table_args__ = (Index("uq_food_images_food_item_id", "food_item_id", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    food_item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("food.id", ondelete="CASCADE"), nullable=False)
+    food_item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("food.id", ondelete="CASCADE"), nullable=False
+    )
     image_url: Mapped[str] = mapped_column(Text, nullable=False)
     public_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -72,11 +94,15 @@ class FoodVariant(Base):
     __table_args__ = (Index("ix_food_variants_food", "food_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    food_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("food.id", ondelete="CASCADE"), nullable=False)
+    food_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("food.id", ondelete="CASCADE"), nullable=False
+    )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     is_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now_utc, onupdate=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=now_utc, onupdate=now_utc
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     food: Mapped[Food] = relationship(back_populates="variants")

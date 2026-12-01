@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -22,21 +24,63 @@ from app.routers import (
     manager_menu_router,
     password_recovery_router,
 )
-from app.routers.restaurants.dining import admin_router as admin_dining_router, chef_router as chef_dining_router, customer_router as customer_dining_router, manager_router as manager_dining_router
-from app.routers.restaurants.reservations import customer_router as customer_reservations_router, manager_router as manager_reservations_router, manager_calendar_router, chef_router as chef_reservations_router
+from app.routers.restaurants.dining import (
+    admin_router as admin_dining_router,
+    chef_router as chef_dining_router,
+    customer_router as customer_dining_router,
+    manager_router as manager_dining_router,
+)
+from app.routers.restaurants.reservations import (
+    customer_router as customer_reservations_router,
+    manager_router as manager_reservations_router,
+    manager_calendar_router,
+    chef_router as chef_reservations_router,
+)
 from app.routers.auth.customer_auth import session_router
-from app.routers.commerce.wallet import customer_router as customer_wallet_router, admin_router as admin_wallet_router, manager_router as manager_wallet_router, chef_wallet_router
-from app.routers.commerce.orders import customer_router as customer_orders_router, customer_reservation_orders_router, manager_router as manager_orders_router, manager_reservation_orders_router, chef_router as chef_orders_router, chef_reservation_orders_router, admin_router as admin_orders_router
+from app.routers.commerce.wallet import (
+    customer_router as customer_wallet_router,
+    admin_router as admin_wallet_router,
+    manager_router as manager_wallet_router,
+    chef_wallet_router,
+)
+from app.routers.commerce.orders import (
+    customer_router as customer_orders_router,
+    customer_reservation_orders_router,
+    manager_router as manager_orders_router,
+    manager_reservation_orders_router,
+    chef_router as chef_orders_router,
+    chef_reservation_orders_router,
+    admin_router as admin_orders_router,
+)
 from app.routers.commerce.webhooks import router as webhooks_router
-from app.routers.commerce.payments import manager_router as manager_payments_router, admin_router as admin_payments_router, transactions_router as admin_transactions_router
+from app.routers.commerce.payments import (
+    manager_router as manager_payments_router,
+    admin_router as admin_payments_router,
+    transactions_router as admin_transactions_router,
+)
 from app.routers.events.realtime import router as realtime_router
 from app.routers.events.notifications import router as notifications_router
-from app.routers.restaurants.operating_hours import admin_router as admin_operating_hours_router, chef_router as chef_operating_hours_router, customer_router as customer_operating_hours_router, manager_router as manager_operating_hours_router
+from app.routers.restaurants.operating_hours import (
+    admin_router as admin_operating_hours_router,
+    chef_router as chef_operating_hours_router,
+    customer_router as customer_operating_hours_router,
+    manager_router as manager_operating_hours_router,
+)
 from app.routers.customer.customer_transactions import router as customer_transactions_router
 from app.routers.customer.customer_profile import router as customer_profile_router
 from app.routers.customer.customer_settings import router as customer_settings_router
-from app.routers.restaurants.reviews import customer_router as customer_reviews_router, public_router as public_reviews_router, chef_router as chef_reviews_router, manager_router as manager_reviews_router, admin_router as admin_reviews_router
-from app.routers.commerce.revenue import admin_router as admin_revenue_router, manager_router as manager_revenue_router, chef_router as chef_revenue_router
+from app.routers.restaurants.reviews import (
+    customer_router as customer_reviews_router,
+    public_router as public_reviews_router,
+    chef_router as chef_reviews_router,
+    manager_router as manager_reviews_router,
+    admin_router as admin_reviews_router,
+)
+from app.routers.commerce.revenue import (
+    admin_router as admin_revenue_router,
+    manager_router as manager_revenue_router,
+    chef_router as chef_revenue_router,
+)
 from app.routers.manager.manager_dashboard import router as manager_dashboard_router
 from app.routers.manager.manager_ledger import router as manager_ledger_router
 from app.routers.manager.manager_settings import router as manager_settings_router
@@ -51,13 +95,21 @@ from app.routers.admin.admin_settings import router as admin_settings_router
 from app.routers.customer.customer_ai import router as customer_ai_router
 from app.routers.manager.manager_ai import router as manager_ai_router
 from app.services.ollama_service import ollama_service
+from app.services.reservation_expiry import run_expiry_loop
 
 
 @asynccontextmanager
 async def lifespan(app):
+    expiry_task = None
+    if settings.reservation_expiry_interval_seconds > 0:
+        expiry_task = asyncio.create_task(run_expiry_loop(), name="reservation-hold-expiry")
     try:
         yield
     finally:
+        if expiry_task is not None:
+            expiry_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await expiry_task
         await ollama_service.close()
 
 
@@ -106,18 +158,14 @@ async def security_middleware(request: Request, call_next):
     if method not in {"GET", "HEAD", "OPTIONS", "TRACE"}:
         origin = request.headers.get("origin")
         site = request.headers.get("sec-fetch-site", "").lower()
-        trusted_origins = {settings.frontend_url.rstrip("/")}
-        if settings.frontend_public_url:
-            trusted_origins.add(settings.frontend_public_url.rstrip("/"))
+        trusted_origins = settings.trusted_origins
         if site == "cross-site" or (origin and origin.rstrip("/") not in trusted_origins):
             response = JSONResponse({"detail": "Request origin is not allowed."}, status_code=403)
             apply_security_headers(response, request_id, (time.perf_counter() - started_at) * 1000)
             return response
     elif path.startswith("/api/events/"):
         origin = request.headers.get("origin")
-        trusted_origins = {settings.frontend_url.rstrip("/")}
-        if settings.frontend_public_url:
-            trusted_origins.add(settings.frontend_public_url.rstrip("/"))
+        trusted_origins = settings.trusted_origins
         if origin and origin.rstrip("/") not in trusted_origins:
             response = JSONResponse({"detail": "Request origin is not allowed."}, status_code=403)
             apply_security_headers(response, request_id, (time.perf_counter() - started_at) * 1000)
@@ -140,15 +188,15 @@ async def security_middleware(request: Request, call_next):
         # Public restaurant discovery data is requested repeatedly during
         # navigation. Allow a short private browser cache while keeping all
         # account, order, payment, and manager/admin responses uncached.
-        is_public_restaurant_read = (
-            method in {"GET", "HEAD"}
-            and (path == "/api/customer/restaurants" or path.startswith("/api/customer/restaurants/"))
+        is_public_restaurant_read = method in {"GET", "HEAD"} and (
+            path == "/api/customer/restaurants" or path.startswith("/api/customer/restaurants/")
         )
         if is_public_restaurant_read:
             response.headers.setdefault("Cache-Control", "private, max-age=15")
         else:
             response.headers.setdefault("Cache-Control", "no-store")
     return response
+
 
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.add_middleware(RequestGuardMiddleware)

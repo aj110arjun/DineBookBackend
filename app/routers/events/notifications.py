@@ -53,19 +53,34 @@ def _user(token: str | None, db: Session) -> User:
 
 
 def _serialize(item: Notification) -> dict:
-    return {"id": str(item.id), "notification_type": item.notification_type, "category": item.category,
-        "title": item.title, "message": item.message, "entity_type": item.entity_type,
+    return {
+        "id": str(item.id),
+        "notification_type": item.notification_type,
+        "category": item.category,
+        "title": item.title,
+        "message": item.message,
+        "entity_type": item.entity_type,
         "entity_id": str(item.entity_id) if item.entity_id else None,
-        "action_url": item.action_url, "metadata": item.metadata_json or {}, "priority": item.priority,
-        "is_read": item.is_read, "read_at": item.read_at.isoformat() if item.read_at else None,
-        "created_at": item.created_at.isoformat(), "restaurant_id": str(item.restaurant_id) if item.restaurant_id else None}
+        "action_url": item.action_url,
+        "metadata": item.metadata_json or {},
+        "priority": item.priority,
+        "is_read": item.is_read,
+        "read_at": item.read_at.isoformat() if item.read_at else None,
+        "created_at": item.created_at.isoformat(),
+        "restaurant_id": str(item.restaurant_id) if item.restaurant_id else None,
+    }
 
 
 @router.get("")
-def list_notifications(unread: bool | None = None, category: str | None = None,
-                       priority: str | None = None, limit: int = Query(20, ge=1, le=100),
-                       offset: int = Query(0, ge=0), token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-                       db: Session = Depends(get_db)) -> dict:
+def list_notifications(
+    unread: bool | None = None,
+    category: str | None = None,
+    priority: str | None = None,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
+    db: Session = Depends(get_db),
+) -> dict:
     user = _user(token, db)
     query = db.query(Notification).filter(Notification.recipient_id == user.id)
     if unread is not None:
@@ -88,7 +103,11 @@ def list_notifications(unread: bool | None = None, category: str | None = None,
 @router.get("/unread-count")
 def unread_count(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)) -> dict:
     user = _user(token, db)
-    count = db.query(func.count(Notification.id)).filter(Notification.recipient_id == user.id, Notification.is_read.is_(False)).scalar()
+    count = (
+        db.query(func.count(Notification.id))
+        .filter(Notification.recipient_id == user.id, Notification.is_read.is_(False))
+        .scalar()
+    )
     return {"count": count or 0}
 
 
@@ -97,30 +116,42 @@ class PreferenceUpdate(BaseModel):
 
 
 @router.get("/preferences")
-def get_preferences(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)) -> dict:
+def get_preferences(
+    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)
+) -> dict:
     user = _user(token, db)
-    configured = {row.category: row.enabled for row in db.query(NotificationPreference).filter_by(user_id=user.id).all()}
+    configured = {
+        row.category: row.enabled for row in db.query(NotificationPreference).filter_by(user_id=user.id).all()
+    }
     if user.role == UserRole.CUSTOMER:
         values = notification_values(db, user.id)
-        configured.update({category: all(values[field] for field in fields) for category, fields in CATEGORY_FIELDS.items()})
+        configured.update(
+            {category: all(values[field] for field in fields) for category, fields in CATEGORY_FIELDS.items()}
+        )
     elif user.role == UserRole.MANAGER:
         values = manager_notification_values(db, user.id)
-        configured.update({category: all(values[field] for field in fields) for category, fields in MANAGER_CATEGORY_FIELDS.items()})
+        configured.update(
+            {category: all(values[field] for field in fields) for category, fields in MANAGER_CATEGORY_FIELDS.items()}
+        )
     elif user.role == UserRole.CHEF:
         values = chef_notification_values(db, user.id)
-        configured.update({category: all(values[field] for field in fields) for category, fields in CHEF_CATEGORY_FIELDS.items()})
+        configured.update(
+            {category: all(values[field] for field in fields) for category, fields in CHEF_CATEGORY_FIELDS.items()}
+        )
     elif user.role == UserRole.ADMIN:
         values = admin_notification_values(db, user.id)
-        configured.update({
-            category: all(values[field] for field in fields)
-            for category, fields in ADMIN_CATEGORY_FIELDS.items()
-        })
+        configured.update(
+            {category: all(values[field] for field in fields) for category, fields in ADMIN_CATEGORY_FIELDS.items()}
+        )
     return {"preferences": {category: configured.get(category, True) for category in sorted(CATEGORIES)}}
 
 
 @router.patch("/preferences")
-def update_preferences(payload: PreferenceUpdate, token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-                       db: Session = Depends(get_db)) -> dict:
+def update_preferences(
+    payload: PreferenceUpdate,
+    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
+    db: Session = Depends(get_db),
+) -> dict:
     user = _user(token, db)
     if any(key.upper() not in CATEGORIES for key in payload.preferences):
         raise HTTPException(400, "Unknown notification category.")
@@ -174,14 +205,18 @@ def mark_all_read(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     user = _user(token, db)
     now = datetime.now(timezone.utc)
     db.query(Notification).filter(Notification.recipient_id == user.id, Notification.is_read.is_(False)).update(
-        {Notification.is_read: True, Notification.read_at: now}, synchronize_session=False)
+        {Notification.is_read: True, Notification.read_at: now}, synchronize_session=False
+    )
     db.commit()
     return {"message": "Notifications marked as read."}
 
 
 @router.get("/{notification_id}")
-def get_notification(notification_id: uuid.UUID, token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-                     db: Session = Depends(get_db)) -> dict:
+def get_notification(
+    notification_id: uuid.UUID,
+    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
+    db: Session = Depends(get_db),
+) -> dict:
     user = _user(token, db)
     item = db.query(Notification).filter_by(id=notification_id, recipient_id=user.id).first()
     if item is None:
@@ -190,8 +225,11 @@ def get_notification(notification_id: uuid.UUID, token: str | None = Cookie(defa
 
 
 @router.patch("/{notification_id}/read")
-def mark_read(notification_id: uuid.UUID, token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-              db: Session = Depends(get_db)) -> dict:
+def mark_read(
+    notification_id: uuid.UUID,
+    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
+    db: Session = Depends(get_db),
+) -> dict:
     user = _user(token, db)
     item = db.query(Notification).filter_by(id=notification_id, recipient_id=user.id).first()
     if item is None:
@@ -203,8 +241,11 @@ def mark_read(notification_id: uuid.UUID, token: str | None = Cookie(default=Non
 
 
 @router.delete("/{notification_id}")
-def delete_notification(notification_id: uuid.UUID, token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-                        db: Session = Depends(get_db)) -> dict:
+def delete_notification(
+    notification_id: uuid.UUID,
+    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
+    db: Session = Depends(get_db),
+) -> dict:
     user = _user(token, db)
     item = db.query(Notification).filter_by(id=notification_id, recipient_id=user.id).first()
     if item is None:

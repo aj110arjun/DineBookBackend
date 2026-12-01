@@ -29,12 +29,17 @@ CATEGORY_FIELDS = {
 def notification_values(db: Session, customer_id, *, defaults=None, category_fields=None) -> dict[str, bool]:
     defaults = NOTIFICATION_DEFAULTS if defaults is None else defaults
     category_fields = CATEGORY_FIELDS if category_fields is None else category_fields
-    configured = {row.category: row.enabled for row in db.query(NotificationPreference).filter_by(user_id=customer_id).all()}
+    configured = {
+        row.category: row.enabled for row in db.query(NotificationPreference).filter_by(user_id=customer_id).all()
+    }
     # Preserve existing category opt-outs when granular preferences are first created.
-    legacy = {field: configured[category] for category, fields in category_fields.items()
-              if category in configured for field in fields}
-    return {key: configured.get(key.upper(), legacy.get(key, default))
-            for key, default in defaults.items()}
+    legacy = {
+        field: configured[category]
+        for category, fields in category_fields.items()
+        if category in configured
+        for field in fields
+    }
+    return {key: configured.get(key.upper(), legacy.get(key, default)) for key, default in defaults.items()}
 
 
 def _initialize_locked(db: Session, customer: User, *, defaults=None, category_fields=None) -> CustomerSettings:
@@ -54,8 +59,15 @@ def _initialize_locked(db: Session, customer: User, *, defaults=None, category_f
     return row
 
 
-def settings_response(db: Session, customer: User, *, section: str | None = None, changes: dict | None = None,
-                      defaults=None, category_fields=None) -> dict:
+def settings_response(
+    db: Session,
+    customer: User,
+    *,
+    section: str | None = None,
+    changes: dict | None = None,
+    defaults=None,
+    category_fields=None,
+) -> dict:
     try:
         row = _initialize_locked(db, customer, defaults=defaults, category_fields=category_fields)
         if section == "notifications":
@@ -68,8 +80,10 @@ def settings_response(db: Session, customer: User, *, section: str | None = None
         if changes:
             row.updated_at = datetime.now(timezone.utc)
         db.flush()
-        result = {"notifications": notification_values(db, customer.id, defaults=defaults, category_fields=category_fields),
-                  "general": GeneralSettings.model_validate(row).model_dump()}
+        result = {
+            "notifications": notification_values(db, customer.id, defaults=defaults, category_fields=category_fields),
+            "general": GeneralSettings.model_validate(row).model_dump(),
+        }
         db.commit()
         return result
     except SQLAlchemyError as exc:
@@ -79,7 +93,10 @@ def settings_response(db: Session, customer: User, *, section: str | None = None
 
 def notification_field(notification_type: str, category: str, metadata: dict | None = None) -> str | None:
     kind = notification_type.lower()
-    if kind.startswith(("promotion.", "promotional.", "offer.", "marketing.")) or category == NotificationCategory.PROMOTION:
+    if (
+        kind.startswith(("promotion.", "promotional.", "offer.", "marketing."))
+        or category == NotificationCategory.PROMOTION
+    ):
         return "promotional_offers"
     if kind.startswith("reservation."):
         if kind in {"reservation.confirmed", "reservation.confirmation"}:
@@ -100,8 +117,9 @@ def notification_field(notification_type: str, category: str, metadata: dict | N
     return None
 
 
-def customer_notification_allowed(db: Session, customer: User, *, notification_type: str,
-                                  category: str, channel: str, metadata: dict | None = None) -> bool:
+def customer_notification_allowed(
+    db: Session, customer: User, *, notification_type: str, category: str, channel: str, metadata: dict | None = None
+) -> bool:
     # Account protection and required notices have no user-configurable switch.
     if notification_type.startswith(("security.", "account.", "legal.")) or notification_type in {
         NotificationType.PAYMENT_FAILED.value,

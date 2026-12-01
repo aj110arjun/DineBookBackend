@@ -12,9 +12,7 @@ class RestaurantStaff(Base):
     """A simple employee roster entry without a portal account."""
 
     __tablename__ = "restaurant_staff"
-    __table_args__ = (
-        Index("ix_restaurant_staff_restaurant_created", "restaurant_id", "created_at"),
-    )
+    __table_args__ = (Index("ix_restaurant_staff_restaurant_created", "restaurant_id", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     restaurant_id: Mapped[uuid.UUID] = mapped_column(

@@ -1,12 +1,11 @@
-import uuid
-
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.security import create_access_token, verify_secret, session_is_current
+from app.core.security import create_access_token, verify_secret
 from app.db.database import get_db
+from app.dependencies.auth import ACCESS_COOKIE, current_admin, require_admin  # noqa: F401 - re-exported
 from app.models.user import AccountStatus, User, UserRole
 from app.schemas.admin_profile import AdminDetails
 from app.schemas.password_change import PasswordChangeRequest
@@ -18,12 +17,11 @@ router = APIRouter(
     tags=["admin authentication"],
 )
 
-ACCESS_COOKIE = "dinebook_access_token"
-
 
 class AdminLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
 
 @router.post("/login", response_model=dict)
 def login_admin(payload: AdminLoginRequest, response: Response, db: Session = Depends(get_db)) -> dict:
@@ -44,11 +42,7 @@ def login_admin(payload: AdminLoginRequest, response: Response, db: Session = De
             detail="Invalid email or password.",
         )
 
-    if (
-        admin.status != AccountStatus.ACTIVE
-        or not admin.is_active
-        or not admin.email_verified
-    ):
+    if admin.status != AccountStatus.ACTIVE or not admin.is_active or not admin.email_verified:
         raise HTTPException(
             status_code=403,
             detail="Your admin account is not active.",
@@ -76,55 +70,6 @@ def login_admin(payload: AdminLoginRequest, response: Response, db: Session = De
         },
     }
 
-def require_admin(
-    token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
-    db: Session = Depends(get_db),
-) -> User:
-    unauthorized = HTTPException(
-        status_code=401,
-        detail="Please sign in as an admin to continue.",
-    )
-
-    if not token:
-        raise unauthorized
-
-    try:
-        from app.core.security import decode_access_token
-
-        claims = decode_access_token(token)
-        subject = claims.get("sub")
-        admin_id = uuid.UUID(subject)
-
-        user = db.query(User).filter(User.id == admin_id).first()
-
-    except (ValueError, TypeError):
-        raise unauthorized
-
-    if (
-        user is None
-        or user.status != AccountStatus.ACTIVE
-        or not user.is_active
-        or not user.email_verified
-        or not session_is_current(claims, user)
-    ):
-        raise unauthorized
-
-    # A valid, active session for another role is authenticated but may not
-    # use the administration API.  Keeping this distinction prevents callers
-    # from treating authorization failures as expired sessions.
-    if user.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=403,
-            detail="Administrator privileges are required.",
-        )
-
-    return user
-
-
-# Existing routers import ``current_admin``.  Preserve that public dependency
-# name while exposing the reusable, intention-revealing ``require_admin`` for
-# all new protected admin endpoints.
-current_admin = require_admin
 
 @router.get("/me", response_model=AdminDetails)
 def get_current_admin(admin: User = Depends(current_admin)):
@@ -151,6 +96,4 @@ def logout_admin(response: Response) -> dict[str, str]:
         samesite="lax",
     )
 
-    return {
-        "message": "Admin signed out successfully."
-    }
+    return {"message": "Admin signed out successfully."}

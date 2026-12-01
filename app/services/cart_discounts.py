@@ -1,4 +1,5 @@
 """Immutable item-level discount snapshots shared by checkout and fulfillment."""
+
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_DOWN
 
@@ -6,9 +7,14 @@ CENT = Decimal("0.01")
 
 
 def offer_snapshot(offer) -> dict:
-    return {"id": str(offer.id), "code": offer.code, "title": offer.title,
-            "application_mode": offer.application_mode, "discount_type": offer.discount_type,
-            "discount_percent": float(offer.discount_percent)}
+    return {
+        "id": str(offer.id),
+        "code": offer.code,
+        "title": offer.title,
+        "application_mode": offer.application_mode,
+        "discount_type": offer.discount_type,
+        "discount_percent": float(offer.discount_percent),
+    }
 
 
 def allocate_discount(discount: Decimal, subtotals: dict) -> dict:
@@ -33,8 +39,11 @@ def applied_offer_totals(items: list, legacy_id=None, legacy_code=None, legacy_d
             entry = grouped.setdefault(offer["id"], {**offer, "discount_amount": Decimal("0.00")})
             entry["discount_amount"] += amount
     if not grouped and legacy_id and Decimal(legacy_discount or 0) > 0:
-        grouped[str(legacy_id)] = {"id": str(legacy_id), "code": legacy_code,
-                                   "discount_amount": Decimal(legacy_discount)}
+        grouped[str(legacy_id)] = {
+            "id": str(legacy_id),
+            "code": legacy_code,
+            "discount_amount": Decimal(legacy_discount),
+        }
     return [{**value, "discount_amount": float(value["discount_amount"])} for _, value in sorted(grouped.items())]
 
 
@@ -75,11 +84,22 @@ class CartOfferPricing:
 
     @property
     def item_discounts(self):
-        return {str(key): {"applied_offer": offer_snapshot(offer), "discount_amount": float(amount)}
-                for key, (offer, amount) in self.line_offers.items()}
+        return {
+            str(key): {"applied_offer": offer_snapshot(offer), "discount_amount": float(amount)}
+            for key, (offer, amount) in self.line_offers.items()
+        }
 
     def apply(self, items: list) -> list:
         discounts = self.item_discounts
-        return [{**item, **discounts[item["variant_id"]],
-                 "discounted_line_total": float(Decimal(str(item["line_total"])) - Decimal(str(discounts[item["variant_id"]]["discount_amount"])))}
-                if item["variant_id"] in discounts else dict(item) for item in items]
+        return [
+            {
+                **item,
+                **discounts[item["variant_id"]],
+                "discounted_line_total": float(
+                    Decimal(str(item["line_total"])) - Decimal(str(discounts[item["variant_id"]]["discount_amount"]))
+                ),
+            }
+            if item["variant_id"] in discounts
+            else dict(item)
+            for item in items
+        ]

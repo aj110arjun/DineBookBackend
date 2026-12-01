@@ -5,7 +5,7 @@ import uuid
 from pydantic import BaseModel
 
 from app.models.payment_values import LedgerEntryType
-from app.schemas.manager_ledger import LedgerExportQuery, LedgerQuery
+from app.schemas.manager_ledger import LedgerExportQuery, LedgerQuery  # noqa: F401 - re-exported
 
 
 class AdminLedgerEntry(BaseModel):

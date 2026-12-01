@@ -43,3 +43,24 @@ tests/*
 !tests/test_customer_ai.py
 !tests/test_manager_ai.py
 !tests/test_ollama_service.py
+<<<<<<< Updated upstream
+=======
+!tests/test_manager_dashboard_api.py
+!tests/test_frontend_api_contract.py
+!tests/fixtures/
+!tests/fixtures/manager_dashboard_response.json
+!tests/conftest.py
+!tests/factories.py
+!tests/test_auth_roles.py
+!tests/test_reservations.py
+!tests/test_reservation_concurrency.py
+!tests/test_reservation_payments.py
+!tests/test_razorpay_webhooks.py
+!tests/test_floors_tables.py
+!tests/test_ai_failure.py
+!tests/test_security_controls.py
+!tests/fixtures/api_routes.json
+.coverage
+.mypy_cache/
+.ruff_cache/
+>>>>>>> Stashed changes
