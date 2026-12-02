@@ -619,13 +619,12 @@ def reservation_time_slots(
                 start = time(minute_of_day // 60, minute_of_day % 60)
                 if slot_day <= now.date() or (slot_day == now.date() and start <= now.replace(tzinfo=None).time()):
                     continue
-<<<<<<< Updated upstream
+
                 statuses = slot_statuses(db, layout_tables, reservation_date, start, duration_minutes)
-=======
                 groups = suitable_table_groups(
                     db, restaurant_id, reservation_date, start, number_of_guests, duration_minutes=duration_minutes
                 )
->>>>>>> Stashed changes
+
                 slots.append(
                     {
                         "time": start.strftime("%H:%M"),
@@ -633,7 +632,6 @@ def reservation_time_slots(
                             datetime.combine(reservation_date, start) + timedelta(minutes=duration_minutes)
                         ).strftime("%H:%M"),
                         "duration_minutes": duration_minutes,
-<<<<<<< Updated upstream
                         "available": has_enough_free_seats(layout_tables, statuses, number_of_guests),
                         "tables": floor_layout_data(
                             db,
@@ -644,10 +642,9 @@ def reservation_time_slots(
                             tables=layout_tables,
                             statuses=statuses,
                         ),
-=======
+
                         "available": bool(groups),
                         "tables": floor_layout_data(db, restaurant_id, reservation_date, start, duration_minutes),
->>>>>>> Stashed changes
                     }
                 )
     return {
