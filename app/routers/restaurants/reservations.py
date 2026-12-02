@@ -528,11 +528,13 @@ def availability(
             "tables": [],
             "reason": "The restaurant is closed or this time is outside its operating hours.",
         }
+
     # One table query and one reservation query serve the flag, the floor plan
     # and the recommendations. Recommendations are advisory: booking re-locks
     # and re-validates the chosen tables.
     layout_tables = load_layout_tables(db, restaurant_id)
     statuses = slot_statuses(db, layout_tables, reservation_date, start_time, duration_minutes)
+
     return {
         "restaurant_id": str(restaurant_id),
         "reservation_date": reservation_date.strftime("%d %B %Y"),
@@ -591,7 +593,9 @@ def reservation_time_slots(
                 start = time(minute_of_day // 60, minute_of_day % 60)
                 if slot_day <= now.date() or (slot_day == now.date() and start <= now.replace(tzinfo=None).time()):
                     continue
+
                 statuses = slot_statuses(db, layout_tables, reservation_date, start, duration_minutes)
+
                 slots.append(
                     {
                         "time": start.strftime("%H:%M"),

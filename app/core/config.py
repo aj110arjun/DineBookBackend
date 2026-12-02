@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     table_combination_joinable_shapes: str = "square,rectangle"
     table_recommendation_limit: int = Field(default=5, ge=1, le=20)
 
+
     order_tax_percent: Decimal = Field(default=Decimal("18.00"), ge=0, le=100)
 
     ai_support_enabled: bool = Field(
