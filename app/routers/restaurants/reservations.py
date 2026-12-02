@@ -545,23 +545,23 @@ def availability(
             "tables": [],
             "reason": "The restaurant is closed or this time is outside its operating hours.",
         }
-<<<<<<< Updated upstream
+
     # One table query and one reservation query serve the flag, the floor plan
     # and the recommendations. Recommendations are advisory: booking re-locks
     # and re-validates the chosen tables.
     layout_tables = load_layout_tables(db, restaurant_id)
     statuses = slot_statuses(db, layout_tables, reservation_date, start_time, duration_minutes)
-=======
+
     tables = suitable_table_groups(
         db, restaurant_id, reservation_date, start_time, number_of_guests, duration_minutes=duration_minutes
     )
->>>>>>> Stashed changes
+
     return {
         "restaurant_id": str(restaurant_id),
         "reservation_date": reservation_date.strftime("%d %B %Y"),
         "start_time": start_time.strftime("%H:%M"),
         "end_time": end.strftime("%H:%M"),
-<<<<<<< Updated upstream
+
         "available": has_enough_free_seats(layout_tables, statuses, number_of_guests),
         "tables": floor_layout_data(
             db,
@@ -574,10 +574,10 @@ def availability(
         ),
         "requested_guests": number_of_guests,
         "recommendations": recommend_for_slot(layout_tables, statuses, number_of_guests),
-=======
+
         "available": bool(tables),
         "tables": floor_layout_data(db, restaurant_id, reservation_date, start_time, duration_minutes),
->>>>>>> Stashed changes
+
     }
 
 
