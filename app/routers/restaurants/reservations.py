@@ -397,6 +397,23 @@ def within_operating_hours(db: Session, restaurant_id: uuid.UUID, day: date, sta
     return False
 
 
+<<<<<<< Updated upstream
+=======
+def floor_table_positions(tables) -> dict:
+    active = [table for table in tables if table.status != "inactive"]
+    positioned = [table for table in active if table.grid_row is not None and table.grid_col is not None]
+    positions = {table.id: (table.grid_row, table.grid_col) for table in positioned}
+    first_row = max((table.grid_row for table in positioned), default=-1) + 1
+    unpositioned = sorted(
+        (table for table in active if table.id not in positions),
+        key=lambda table: (table.table_number, str(table.id)),
+    )
+    for index, table in enumerate(unpositioned):
+        positions[table.id] = (first_row + index // 4, index % 4)
+    return positions
+
+
+>>>>>>> Stashed changes
 def suitable_table_groups(
     db: Session,
     restaurant_id: uuid.UUID,
@@ -528,16 +545,23 @@ def availability(
             "tables": [],
             "reason": "The restaurant is closed or this time is outside its operating hours.",
         }
+<<<<<<< Updated upstream
     # One table query and one reservation query serve the flag, the floor plan
     # and the recommendations. Recommendations are advisory: booking re-locks
     # and re-validates the chosen tables.
     layout_tables = load_layout_tables(db, restaurant_id)
     statuses = slot_statuses(db, layout_tables, reservation_date, start_time, duration_minutes)
+=======
+    tables = suitable_table_groups(
+        db, restaurant_id, reservation_date, start_time, number_of_guests, duration_minutes=duration_minutes
+    )
+>>>>>>> Stashed changes
     return {
         "restaurant_id": str(restaurant_id),
         "reservation_date": reservation_date.strftime("%d %B %Y"),
         "start_time": start_time.strftime("%H:%M"),
         "end_time": end.strftime("%H:%M"),
+<<<<<<< Updated upstream
         "available": has_enough_free_seats(layout_tables, statuses, number_of_guests),
         "tables": floor_layout_data(
             db,
@@ -550,6 +574,10 @@ def availability(
         ),
         "requested_guests": number_of_guests,
         "recommendations": recommend_for_slot(layout_tables, statuses, number_of_guests),
+=======
+        "available": bool(tables),
+        "tables": floor_layout_data(db, restaurant_id, reservation_date, start_time, duration_minutes),
+>>>>>>> Stashed changes
     }
 
 
@@ -591,7 +619,13 @@ def reservation_time_slots(
                 start = time(minute_of_day // 60, minute_of_day % 60)
                 if slot_day <= now.date() or (slot_day == now.date() and start <= now.replace(tzinfo=None).time()):
                     continue
+<<<<<<< Updated upstream
                 statuses = slot_statuses(db, layout_tables, reservation_date, start, duration_minutes)
+=======
+                groups = suitable_table_groups(
+                    db, restaurant_id, reservation_date, start, number_of_guests, duration_minutes=duration_minutes
+                )
+>>>>>>> Stashed changes
                 slots.append(
                     {
                         "time": start.strftime("%H:%M"),
@@ -599,6 +633,7 @@ def reservation_time_slots(
                             datetime.combine(reservation_date, start) + timedelta(minutes=duration_minutes)
                         ).strftime("%H:%M"),
                         "duration_minutes": duration_minutes,
+<<<<<<< Updated upstream
                         "available": has_enough_free_seats(layout_tables, statuses, number_of_guests),
                         "tables": floor_layout_data(
                             db,
@@ -609,6 +644,10 @@ def reservation_time_slots(
                             tables=layout_tables,
                             statuses=statuses,
                         ),
+=======
+                        "available": bool(groups),
+                        "tables": floor_layout_data(db, restaurant_id, reservation_date, start, duration_minutes),
+>>>>>>> Stashed changes
                     }
                 )
     return {
