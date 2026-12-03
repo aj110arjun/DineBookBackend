@@ -56,7 +56,10 @@ def locked_wallets(db: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, Wa
     db.flush()
     ids = sorted(set(user_ids), key=str)
     # Serialize creation of missing accounts as well as balance updates.
-    db.query(User.id).filter(User.id.in_(ids)).order_by(User.id).with_for_update().all()
+    # FOR NO KEY UPDATE: excludes other wallet writers but not the FOR KEY SHARE
+    # lock taken when rows referencing these users (notifications, bookings)
+    # are inserted; FOR UPDATE deadlocked concurrent bookings at one restaurant.
+    db.query(User.id).filter(User.id.in_(ids)).order_by(User.id).with_for_update(key_share=True).all()
     accounts = {
         row.user_id: row
         for row in db.query(WalletAccount)

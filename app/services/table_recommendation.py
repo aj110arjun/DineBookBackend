@@ -108,8 +108,11 @@ def slot_end(day: date, start: time, duration_minutes: int) -> time:
 def slot_statuses(
     db: Session, tables: list[DiningTable], day: date, start: time, duration_minutes: int
 ) -> dict[uuid.UUID, str]:
-    """Return each table's computed status for one slot (one reservation query)."""
-    return table_statuses(db, tables, day, start, slot_end(day, start, duration_minutes))
+    """Return each table's computed status for one slot (one reservation query).
+
+    Customer-facing: active payment holds are reported as ``"held"``.
+    """
+    return table_statuses(db, tables, day, start, slot_end(day, start, duration_minutes), distinguish_holds=True)
 
 
 def has_enough_free_seats(tables: list[DiningTable], statuses: dict[uuid.UUID, str], guests: int) -> bool:
@@ -136,12 +139,31 @@ def recommend_for_slot(
         policy or combination_policy(),
         limit=limit or settings.table_recommendation_limit,
     )
-    return [recommendation_data(item, by_id, guests) for item in ranked]
+    return [recommendation_data(item, by_id, guests, rank=index) for index, item in enumerate(ranked)]
 
 
-def recommendation_data(item: Recommendation, by_id: dict, guests: int) -> dict:
+def recommendation_reasons(item: Recommendation, guests: int, *, rank: int, zone_name: str | None) -> list[str]:
+    """Plain-language reasons shown with a recommendation (mirrors the ranking key)."""
+    reasons: list[str] = []
+    if item.table_count == 1:
+        reasons.append("One table seats everyone, so nothing has to be joined.")
+    else:
+        where = f"in {zone_name}" if zone_name else "on the same floor"
+        reasons.append(f"{item.table_count} neighbouring tables {where} that the restaurant allows to be joined.")
+    if item.excess_capacity == 0:
+        reasons.append(f"Exact fit for {guests} guest{'s' if guests != 1 else ''}.")
+    else:
+        spare = item.excess_capacity
+        reasons.append(f"Only {spare} spare seat{'s' if spare != 1 else ''}.")
+    if rank == 0:
+        reasons.append("Best match: fewest tables, fewest empty seats, then lowest fee.")
+    return reasons
+
+
+def recommendation_data(item: Recommendation, by_id: dict, guests: int, *, rank: int = 0) -> dict:
     group = [by_id[table_id] for table_id in item.table_ids]
     first = group[0]
+    zone_name = first.zone.name if first.zone else None
     return {
         "id": ",".join(str(table.id) for table in group),
         "table_ids": [str(table.id) for table in group],
@@ -155,4 +177,6 @@ def recommendation_data(item: Recommendation, by_id: dict, guests: int) -> dict:
         "excess_capacity": item.excess_capacity,
         "table_count": item.table_count,
         "score": item.score,
+        "base_fee": float(item.fee),
+        "reasons": recommendation_reasons(item, guests, rank=rank, zone_name=zone_name),
     }

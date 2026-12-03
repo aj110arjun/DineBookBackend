@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
+from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -47,6 +48,7 @@ from app.models.reservation import (
 from app.models.user import User
 from app.models.wallet import WalletAccount, WalletTransaction, WalletTransactionType
 from app.services.notifications import notify_reservation_status, notify_wallet_transaction
+from app.services.reservation_state import CANCELLABLE_STATUSES, transition
 from app.services.restaurant_wallet import record_restaurant_payment, reverse_restaurant_payment
 from app.services.table_availability import table_statuses
 
@@ -130,6 +132,45 @@ def unavailable_table_ids(
         db, present, item.reservation_date, item.start_time, item.end_time, exclude_reservation_id=item.id
     )
     return missing | {table_id for table_id, status in statuses.items() if status != "available"}
+
+
+def release_lapsed_holds(db: Session, table_ids: Iterable[uuid.UUID], now: datetime | None = None) -> int:
+    """Stop lapsed, unpaid holds on these tables from blocking them in the database.
+
+    ``table_statuses`` already ignores a lapsed hold, but the
+    ``ex_reservation_tables_no_overlap`` exclusion constraint only sees the
+    ``reservation_tables.blocks_table`` flag. The caller holds the table row
+    locks (``lock_tables``), so no other booking can claim these tables while
+    the flag is cleared. The reservation row itself is left alone (the expiry
+    worker still stamps it EXPIRED and releases offer claims); if its payment
+    arrives late and the tables are still free, the status change back to
+    CONFIRMED re-activates the flag through the database trigger.
+    """
+    ids = sorted(set(table_ids))
+    if not ids:
+        return 0
+    now = now or utcnow()
+    lapsed = (
+        db.query(Reservation.id)
+        .filter(
+            Reservation.status == ReservationStatus.PENDING_PAYMENT,
+            Reservation.payment_status != PaymentStatus.PAID,
+            Reservation.hold_expires_at.is_not(None),
+            Reservation.hold_expires_at <= now,
+        )
+        .scalar_subquery()
+    )
+    result = db.execute(
+        update(ReservationTable)
+        .where(
+            ReservationTable.table_id.in_(ids),
+            ReservationTable.blocks_table.is_(True),
+            ReservationTable.reservation_id.in_(lapsed),
+        )
+        .values(blocks_table=False)
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 def reservation_table_ids(db: Session, item: Reservation) -> list[uuid.UUID]:
@@ -303,11 +344,11 @@ def cancel_reservation_record(
     db: Session, item: Reservation, actor: User | None, reason: str | None, *, full_refund: bool = False
 ) -> Decimal:
     """Cancel the booking and settle its eligible refund in the same transaction."""
-    if item.status not in (ReservationStatus.PENDING_PAYMENT, ReservationStatus.CONFIRMED):
+    if item.status not in CANCELLABLE_STATUSES:
         return Decimal("0.00")
     previous_status = item.status
     refund_amount = refund_wallet_reservation(db, item, full_refund=full_refund)
-    item.status = ReservationStatus.CANCELLED
+    transition(item, ReservationStatus.CANCELLED)
     item.status_reason = reason[:500] if reason is not None else None
     if item.payment_status == PaymentStatus.PENDING:
         item.payment_status = PaymentStatus.FAILED
@@ -329,7 +370,7 @@ def expire_hold(db: Session, item: Reservation, now: datetime | None = None) -> 
     ):
         return False
     release_offer_claims(db, item)
-    item.status = ReservationStatus.EXPIRED
+    transition(item, ReservationStatus.EXPIRED)
     item.status_reason = HOLD_EXPIRED_REASON
     if item.preorder_payment_status == PaymentStatus.PENDING and item.preorder_payment_method == PaymentMethod.RAZORPAY:
         item.preorder_payment_status = PaymentStatus.FAILED
@@ -397,6 +438,9 @@ def tables_still_free(db: Session, item: Reservation) -> bool:
     """Lock this booking's tables and report whether no other booking took them meanwhile."""
     table_ids = reservation_table_ids(db, item)
     tables = lock_tables(db, item.restaurant_id, table_ids)
+    # Lapsed holds (possibly this one) must not trip the exclusion constraint
+    # when the booking is re-activated below.
+    release_lapsed_holds(db, tables.keys())
     return bool(table_ids) and not unavailable_table_ids(db, item, tables, table_ids)
 
 
@@ -418,13 +462,13 @@ def apply_captured_payment(db: Session, item: Reservation, payment_id: str, *, a
     if late and not tables_still_free(db, item):
         _mark_paid(db, item, payment_id=payment_id, label="Razorpay", include_preorder=include_preorder)
         refund_wallet_reservation(db, item, full_refund=True)
-        item.status = ReservationStatus.CANCELLED
+        transition(item, ReservationStatus.CANCELLED)
         item.status_reason = LATE_PAYMENT_REFUND_REASON
         record_reservation_event(db, item, previous_status, actor, LATE_PAYMENT_REFUND_REASON)
         logger.info("Late payment for reservation %s refunded to wallet: tables were rebooked", item.id)
         return "refunded"
     _mark_paid(db, item, payment_id=payment_id, label="Razorpay", include_preorder=include_preorder)
-    item.status = ReservationStatus.CONFIRMED
+    transition(item, ReservationStatus.CONFIRMED)
     item.status_reason = None if was_expired else item.status_reason
     record_reservation_event(db, item, previous_status, actor)
     return "confirmed"
@@ -438,5 +482,5 @@ def confirm_desk_payment(db: Session, item: Reservation, manager: User) -> None:
     if include_preorder:
         item.preorder_payment_method = PaymentMethod.PAY_AT_DESK
     _mark_paid(db, item, payment_id=None, label="Desk", credit_gross=False, include_preorder=include_preorder)
-    item.status = ReservationStatus.CONFIRMED
+    transition(item, ReservationStatus.CONFIRMED)
     record_reservation_event(db, item, previous_status, manager)

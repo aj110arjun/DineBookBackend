@@ -46,6 +46,12 @@ extra hour = sum of `extra_hour_fee`. If the client sends
 review the new price. Preorders are priced from current menu variants, with
 the best automatic offer or a coupon (row-locked), then tax.
 
+An optional promotional campaign (`campaign_id`/`campaign_code`) discounts the
+fee after that check: the campaign row is locked before the tables, the
+discount is computed on the server-priced fee, and `fee_amount` stores the net
+amount charged (`fee_before_discount` keeps the gross). See
+[../campaigns.md](../campaigns.md).
+
 ## Multi-table bookings
 
 `table_ids` may list several tables of the same restaurant. All are locked,
@@ -85,7 +91,8 @@ floor plan once per request and feeds them.
 
 `create_reservation`:
 
-1. Validates input and prices the preorder (offer row lock if a coupon is used).
+1. Validates input and prices the preorder (offer row lock if a coupon is used),
+   then locks and validates the campaign, if any.
 2. `lock_tables()` — `SELECT … FROM dining_tables WHERE id IN (…) ORDER BY id
    FOR UPDATE`. Concurrent bookings of any shared table queue here; the id
    ordering prevents deadlocks between multi-table bookings.
@@ -101,50 +108,110 @@ Evidence (isolated PostgreSQL 18, `tests/test_reservation_concurrency.py`):
 * 8 simultaneous overlapping requests for one table → exactly one `201`,
   seven `409`, one blocking reservation row — for both wallet and Razorpay
   payment methods. Repeated runs are stable.
+* 10 customers (`tests/test_booking_engine.py`): one table → one `201`, nine
+  `409`, no leftover rows; each wanting the shared table plus a table of
+  their own → only the winner holds anything (no partial holds); ten
+  different tables → ten `201`; one wallet debited once.
 * Deterministic interleaving: a request blocked on the table row lock sees the
   booking committed by the lock holder and returns `409`.
 * Mutation check: with the `FOR UPDATE` removed, the Razorpay variant produced
   eight `201` responses (eight confirmed holds on one table). The test catches it.
 
-### Database-level guarantee (proposed, not applied)
+### Database-level guarantee (migration `0061_reservation_overlap_guard`)
 
-Row locks protect every code path that goes through `lock_tables()`. A
-database constraint would also protect future code paths and manual SQL. The
-recommended design, **awaiting owner approval** (it needs a migration):
+Row locks protect every code path that goes through `lock_tables()`; the
+database now also refuses a double booking from any other path (future code,
+scripts, manual SQL):
 
-```sql
-CREATE EXTENSION IF NOT EXISTS btree_gist;
+* `reservation_tables.booked_during` — the slot as a local wall-clock
+  `tsrange [start, end)` (crosses midnight correctly) — and
+  `reservation_tables.blocks_table` are filled by triggers from the parent
+  reservation (`trg_reservation_tables_fill_slot` on insert,
+  `trg_reservations_sync_table_slots` when status, date, times or
+  `hold_expires_at` change). Application code never writes `booked_during`.
+* `ex_reservation_tables_no_overlap EXCLUDE USING gist (table_id WITH =,
+  booked_during WITH &&) WHERE (blocks_table)` — i.e. no two blocking rows
+  with `existing_start < requested_end AND existing_end > requested_start`.
+* A violation surfaces as `409 "A selected table is no longer available."`
+  (handled in `create_reservation` and by a global `IntegrityError` handler in
+  `app/main.py`), never as a 500.
+* Lapsed holds: the constraint cannot see the clock, so a lapsed but
+  not-yet-expired `PENDING_PAYMENT` row would still be flagged.
+  `release_lapsed_holds()` clears the flag for the locked tables inside
+  `create_reservation` and `tables_still_free()` (late payment, desk confirm)
+  before availability is re-read. The reservation row is untouched; reviving
+  it (`EXPIRED`/lapsed → `CONFIRMED`) re-flags it through the trigger, and the
+  constraint refuses that if the table was rebooked meanwhile.
+* The turnover buffer (below) is an application rule; the constraint enforces
+  the raw interval.
+* Migration safety: additive only; bookings that ended before yesterday are
+  back-filled as non-blocking; if *current or future* blocking bookings
+  already overlap, the migration stops with their ids and changes nothing
+  (verified: refusal rolls back completely, upgrade succeeds after the
+  conflict is resolved, downgrade works). Needs `btree_gist`.
 
-ALTER TABLE reservation_tables
-  ADD COLUMN booked_during tstzrange,        -- [start, end) in restaurant local time as timestamptz
-  ADD COLUMN blocking boolean NOT NULL DEFAULT true;
+## Lifecycle as a state machine
 
--- Backfill from reservations (local date+time interpreted in Asia/Kolkata),
--- blocking = status IN ('PENDING_PAYMENT','CONFIRMED','SEATED').
+`app/services/reservation_state.py` holds the allowed transitions
+(`RESERVATION_TRANSITIONS`) and the manager subset
+(`MANAGER_STATUS_TRANSITIONS`); every status write in
+`reservation_booking.py` goes through `transition()`, which raises on an
+illegal move. A `ck_reservations_status` CHECK constraint rejects unknown
+status strings. No new statuses were added — the booking-engine vocabulary
+maps onto the existing ones:
 
-ALTER TABLE reservation_tables
-  ADD CONSTRAINT ex_reservation_tables_no_overlap
-  EXCLUDE USING gist (table_id WITH =, booked_during WITH &&) WHERE (blocking);
-```
+| Booking-engine term | Stored as |
+| --- | --- |
+| AVAILABLE | no blocking reservation for the table and slot |
+| HELD / PAYMENT_PENDING | `PENDING_PAYMENT` with `hold_expires_at` in the future (the Razorpay order is created with the hold, so these are one state) |
+| CONFIRMED | `CONFIRMED` (→ `SEATED` → `COMPLETED`, or `NO_SHOW`) |
+| EXPIRED | `PENDING_PAYMENT` past `hold_expires_at` (stops blocking at once), stamped `EXPIRED` by the worker |
+| RELEASED | `CANCELLED` by the customer while `PENDING_PAYMENT` |
+| PAYMENT_FAILED | `CANCELLED` with `payment_status = FAILED` |
 
-Migration strategy:
+## Hold API (countdown and resume)
 
-1. Check production data first with a read-only query listing overlapping
-   blocking pairs; any existing conflicts must be resolved manually before the
-   constraint can be added.
-2. Migration A (additive): add the nullable columns and a trigger (or service
-   code) keeping `booked_during`/`blocking` in sync with `reservations`;
-   backfill in batches.
-3. Migration B: add the exclusion constraint `NOT VALID`-free (exclusion
-   constraints cannot be `NOT VALID`), during a low-traffic window, after step 1
-   shows zero conflicts.
-4. Expired holds complicate this: a lapsed but not-yet-expired
-   `PENDING_PAYMENT` row would still be `blocking`. The expiry worker (60 s)
-   plus flipping `blocking` in `expire_hold()` keeps the window short; the
-   booking path would have to expire overlapping lapsed holds before insert.
-5. Downgrade: drop the constraint, then the columns.
+* Every reservation payload and checkout payload now carries
+  `hold_expires_at`, `hold_active`, `hold_seconds_remaining` and `server_now`
+  (additive). Clients compute the countdown from `hold_expires_at` and a
+  clock offset derived from `server_now`; refreshing never resets it.
+* `GET /api/customer/reservations/{id}/hold` — owner-only hold status (404
+  for anyone else).
+* `POST /api/customer/reservations/{id}/payment/checkout` — reopens Razorpay
+  for an active hold with the order created at hold time (no provider call,
+  same amount). Refused with 409 when the hold has less than 15 s left or has
+  lapsed, when already paid, or when the booking is not online-paid.
+* Releasing a hold is the existing `POST …/{id}/cancel` (owner-only).
+* The customer floor plan reports an active hold as `"held"` (no owner or
+  booking detail); the manager floor view still reports `"reserved"`.
 
-Until approved, the application lock is the guarantee and is covered by tests.
+## Idempotent booking
+
+`POST /api/customer/reservations` accepts an optional `Idempotency-Key`
+header (8–64 chars, `[A-Za-z0-9_-:.]`). The key is stored in
+`reservations.client_request_key` (unique per customer). A repeat with the
+same key returns the original booking with `200` and
+`Idempotent-Replayed: true` (and the same checkout while the hold is active);
+reusing a key for a different restaurant/date/time is a 422. Concurrent
+duplicates are resolved under the table lock or by the unique index.
+
+## Turnover buffer
+
+`RESERVATION_TURNOVER_BUFFER_MINUTES` (default `0`, max 120) keeps a
+cleaning gap after every booking of a table:
+`existing_start < requested_end + b AND existing_end + b > requested_start`.
+With the default, back-to-back bookings stay allowed exactly as before.
+
+## Ledger locks (deadlock fix)
+
+Concurrent wallet bookings of *different* tables at one restaurant used to
+deadlock (500) — reproduced on the code before this change. Inserting a
+reservation (and its notifications) takes `FOR KEY SHARE` locks on the
+restaurant and manager/admin user rows; the ledger then asked for
+`FOR UPDATE` on the same rows. `locked_restaurant()` and `locked_wallets()`
+now use `FOR NO KEY UPDATE`, which still serializes ledger writers but does
+not conflict with foreign-key share locks. Verified: 10 simultaneous bookings
+of different tables all succeed, zero deadlocks over repeated runs.
 
 ## Holds, expiry and late payments
 
@@ -177,3 +244,9 @@ Until approved, the application lock is the guarantee and is covered by tests.
 * Managers can add preorder items to a `PENDING_PAYMENT` booking after its
   Razorpay order amount was fixed; online verification then fails on the
   amount check.
+* A Razorpay capture that arrives for a booking the customer already
+  *released* (cancelled) is parked as `REVIEW` rather than refunded
+  automatically. Less likely now (closing the payment sheet no longer
+  cancels), but an automatic wallet refund for that case needs a product decision.
+* The turnover buffer and table-combination policy are global settings;
+  per-restaurant values would need a schema change.

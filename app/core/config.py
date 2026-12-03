@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     reservation_hold_minutes: int = Field(default=10, ge=2, le=60)
     # How often each worker expires unpaid Razorpay holds; 0 disables the loop.
     reservation_expiry_interval_seconds: int = Field(default=60, ge=0, le=3600)
+    # Cleaning/turnover gap kept free after every booking of a table. 0 keeps
+    # back-to-back bookings (one ending 20:30, the next starting 20:30) allowed.
+    reservation_turnover_buffer_minutes: int = Field(default=0, ge=0, le=120)
     # Table-combination policy used by automatic seating recommendations
     # (app/services/seating_layout.py). Manual selection is not restricted.
     table_combination_max_tables: int = Field(default=3, ge=1, le=6)
@@ -80,7 +83,6 @@ class Settings(BaseSettings):
     # Comma-separated table shapes that can be pushed together (round tables usually cannot).
     table_combination_joinable_shapes: str = "square,rectangle"
     table_recommendation_limit: int = Field(default=5, ge=1, le=20)
-
 
     order_tax_percent: Decimal = Field(default=Decimal("18.00"), ge=0, le=100)
 

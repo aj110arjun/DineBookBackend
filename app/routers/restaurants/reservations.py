@@ -3,9 +3,10 @@ from typing import Annotated
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import String, and_, cast, func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.database import get_db
@@ -54,9 +55,11 @@ from app.services.reservation_booking import (  # noqa: F401 - re-exported for e
     lock_tables,
     record_reservation_event,
     refund_wallet_reservation,
+    release_lapsed_holds,
     tables_still_free,
     unavailable_table_ids,
 )
+from app.services.reservation_state import MANAGER_STATUS_TRANSITIONS, can_transition
 from app.routers.commerce.orders import queue_reservation_preorder, send_placed_order_to_kitchen
 from app.routers.auth.customer_auth import current_customer
 from app.routers.auth.chef_auth import current_chef
@@ -72,6 +75,7 @@ from app.services.table_recommendation import (
     slot_statuses,
 )
 from app.services.reservation_pricing import reservation_fee_quote
+from app.services.promotional_campaigns import apply_campaign_to_fee, resolve_booking_campaign
 
 
 customer_router = APIRouter(prefix="/api/customer/reservations", tags=["reservations"])
@@ -81,6 +85,12 @@ chef_router = APIRouter(prefix="/api/chef/reservations", tags=["chef reservation
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 RESTAURANT_TIMEZONE = settings.restaurant_tz
 NO_SHOW_RESERVATION_COOLDOWN = timedelta(minutes=30)
+TABLE_TAKEN_DETAIL = "A selected table is no longer available. Choose again."
+HOLD_EXPIRED_DETAIL = "Your table hold has expired and the tables were released. Choose your tables again."
+# Checkout is refused this close to the hold's end so a payment cannot start
+# on a hold that lapses while the payment sheet is opening.
+CHECKOUT_MIN_REMAINING = timedelta(seconds=15)
+IDEMPOTENCY_KEY_PATTERN = r"^[A-Za-z0-9_\-:.]{8,64}$"
 
 
 def no_show_cooldown_until(db: Session, customer_id: uuid.UUID) -> datetime | None:
@@ -137,6 +147,10 @@ class ReservationCreate(BaseModel):
     preorder_payment_method: str | None = Field(default=None, pattern="^(PAY_AT_DESK|WALLET|RAZORPAY)$")
     preorder_items: list[PreorderItem] = Field(default_factory=list, max_length=50)
     offer_code: str | None = Field(default=None, max_length=40)
+    # Promotional campaign on the reservation fee: an id (from the offers banner)
+    # and/or its campaign code. The discount is always computed on the server.
+    campaign_id: uuid.UUID | None = None
+    campaign_code: str | None = Field(default=None, max_length=40)
 
     @field_validator("start_time")
     @classmethod
@@ -231,6 +245,88 @@ def reservations_data(items: list[Reservation], db: Session, include_orders: boo
     ]
 
 
+def hold_state(item: Reservation, now: datetime | None = None) -> dict:
+    """Server-side view of a booking's temporary table hold."""
+    now = now or datetime.now(timezone.utc)
+    expires_at = item.hold_expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    active = (
+        item.status == ReservationStatus.PENDING_PAYMENT
+        and item.payment_status != PaymentStatus.PAID
+        and expires_at is not None
+        and expires_at > now
+    )
+    return {
+        "hold_expires_at": expires_at.isoformat() if expires_at else None,
+        "hold_active": active,
+        "hold_seconds_remaining": max(0, int((expires_at - now).total_seconds())) if active and expires_at else 0,
+        "server_now": now.isoformat(),
+    }
+
+
+def online_payment_total(item: Reservation) -> Decimal:
+    """Amount the Razorpay order of this booking was created for."""
+    total = Decimal(item.fee_amount)
+    if (
+        item.fulfillment_type == ReservationFulfillmentType.PREORDER
+        and item.preorder_payment_method == PaymentMethod.RAZORPAY
+    ):
+        total += Decimal(item.preorder_total or 0)
+    return total
+
+
+def checkout_payload(item: Reservation, restaurant: Restaurant | None, order_id: str, minor_units: int) -> dict:
+    includes_preorder = item.preorder_payment_method == PaymentMethod.RAZORPAY
+    restaurant_name = restaurant.name if restaurant else "Restaurant"
+    return {
+        "key_id": settings.razorpay_key_id,
+        "order_id": order_id,
+        "amount": minor_units,
+        "currency": "INR",
+        "name": "DineBook",
+        "description": f"Reservation and preorder · {restaurant_name}"
+        if includes_preorder
+        else f"Reservation fee · {restaurant_name}",
+        **hold_state(item),
+    }
+
+
+def replay_booking(db: Session, customer: User, key: str | None, payload: "ReservationCreate") -> dict | None:
+    """Return the booking already created for this Idempotency-Key, if any.
+
+    A repeated submit (double click, network retry) gets the original booking
+    and, while its hold is active, the same checkout — never a second booking.
+    """
+    if not key:
+        return None
+    existing = (
+        db.query(Reservation)
+        .filter(Reservation.user_id == customer.id, Reservation.client_request_key == key)
+        .populate_existing()
+        .first()
+    )
+    if existing is None:
+        return None
+    if (
+        existing.restaurant_id != payload.restaurant_id
+        or existing.reservation_date != payload.reservation_date
+        or existing.start_time != payload.start_time
+    ):
+        raise HTTPException(status_code=422, detail="This booking request key was already used for another booking.")
+    result = reservation_data(existing, db)
+    if existing.payment_method == PaymentMethod.RAZORPAY and existing.razorpay_order_id and result["hold_active"]:
+        restaurant = db.get(Restaurant, existing.restaurant_id)
+        result["payment_checkout"] = checkout_payload(
+            existing, restaurant, existing.razorpay_order_id, razorpay.to_minor_units(online_payment_total(existing))
+        )
+    return result
+
+
+def is_table_overlap_violation(exc: IntegrityError) -> bool:
+    return "ex_reservation_tables_no_overlap" in str(getattr(exc, "orig", exc))
+
+
 def _reservation_payload(
     item: Reservation,
     customer: User | None,
@@ -277,6 +373,9 @@ def _reservation_payload(
         },
         "status_reason": item.status_reason,
         "payment_status": item.payment_status,
+        # Hold state from the server clock: clients derive their countdown from
+        # hold_expires_at and server_now (offset-corrected), never a local timer.
+        **hold_state(item),
         "fee_amount": float(item.fee_amount),
         "base_fee_amount": float(
             item.base_fee_amount if item.base_fee_amount is not None else item.fee_amount - (item.extra_fee_amount or 0)
@@ -284,6 +383,13 @@ def _reservation_payload(
         "extra_hour_rate": float(item.extra_hour_rate or 0),
         "extra_hours": item.extra_hours or 0,
         "extra_fee_amount": float(item.extra_fee_amount or 0),
+        "fee_before_discount": float(
+            item.fee_before_discount if item.fee_before_discount is not None else item.fee_amount
+        ),
+        "campaign_id": str(item.campaign_id) if item.campaign_id else None,
+        "campaign_code": item.campaign_code,
+        "campaign_title": item.campaign_title,
+        "campaign_discount_amount": float(item.campaign_discount_amount or 0),
         "razorpay_order_id": item.razorpay_order_id,
         "razorpay_payment_id": item.razorpay_payment_id,
         "preorder_payment_method": preorder_payment_method,
@@ -714,9 +820,16 @@ def select_preorder_offers(
 def create_reservation(
     payload: ReservationCreate,
     background_tasks: BackgroundTasks,
+    response: Response,
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", pattern=IDEMPOTENCY_KEY_PATTERN)] = None,
 ) -> dict:
+    replayed = replay_booking(db, customer, idempotency_key, payload)
+    if replayed is not None:
+        response.status_code = status.HTTP_200_OK
+        response.headers["Idempotent-Replayed"] = "true"
+        return replayed
     now_utc = datetime.now(timezone.utc)
     now = now_utc.astimezone(RESTAURANT_TIMEZONE)
     retry_at = no_show_cooldown_until(db, customer.id)
@@ -959,6 +1072,18 @@ def create_reservation(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
     preorder_total = (preorder_taxable_total + preorder_tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    booking_campaign = None
+    if payload.campaign_id is not None or (payload.campaign_code or "").strip():
+        # Locked after the food-offer row and before the tables, matching the
+        # documented lock order, so redemption limits are claimed atomically.
+        booking_campaign = resolve_booking_campaign(
+            db,
+            restaurant_id=restaurant.id,
+            customer_id=customer.id,
+            campaign_id=payload.campaign_id,
+            campaign_code=payload.campaign_code,
+            lock=True,
+        )
     try:
         requested_table_ids = payload.table_ids or ([payload.table_id] if payload.table_id else [])
 
@@ -970,16 +1095,21 @@ def create_reservation(
 
         # Lock only the requested tables (in id order), then re-read availability:
         # a concurrent booking of the same table waits here and then sees ours.
+        # All requested tables are validated before anything is written, so a
+        # request either holds every table or none (no partial holds).
         available_by_id = lock_tables(db, restaurant.id, requested_table_ids)
+        release_lapsed_holds(db, available_by_id.keys())
         slot = Reservation(
             id=uuid.uuid4(), reservation_date=payload.reservation_date, start_time=payload.start_time, end_time=end
         )
         if unavailable_table_ids(db, slot, available_by_id, requested_table_ids):
             db.rollback()
-            raise HTTPException(
-                status_code=409,
-                detail="A selected table is no longer available. Choose again.",
-            )
+            replayed = replay_booking(db, customer, idempotency_key, payload)
+            if replayed is not None:  # the same request committed while we waited for the lock
+                response.status_code = status.HTTP_200_OK
+                response.headers["Idempotent-Replayed"] = "true"
+                return replayed
+            raise HTTPException(status_code=409, detail=TABLE_TAKEN_DETAIL)
 
         selected_group = tuple(available_by_id[table_id] for table_id in requested_table_ids)
         selected_capacity = sum(table.capacity for table in selected_group)
@@ -1004,6 +1134,20 @@ def create_reservation(
                 status_code=409,
                 detail="The reservation price changed. Refresh availability and review the new total before paying.",
             )
+        applied_campaign = apply_campaign_to_fee(booking_campaign, fee_amount) if booking_campaign else None
+        if applied_campaign is not None:
+            # fee_amount is what the customer is charged; every payment, refund and
+            # ledger path below keeps reading it, so they all see the discounted fee.
+            fee_amount = applied_campaign.fee_after_discount
+            online_total = fee_amount + (
+                preorder_total if preorder_method == PaymentMethod.RAZORPAY else Decimal("0.00")
+            )
+            if payload.payment_method == PaymentMethod.RAZORPAY and online_total < Decimal("1.00"):
+                db.rollback()
+                raise HTTPException(
+                    status_code=422,
+                    detail="This offer covers the full booking fee. Choose DineBook wallet to confirm it.",
+                )
         wallet_preorder_amount = preorder_total if preorder_method == PaymentMethod.WALLET else Decimal("0.00")
         wallet_debit_amount = wallet_preorder_amount + (
             fee_amount if payload.payment_method == PaymentMethod.WALLET else Decimal("0.00")
@@ -1056,7 +1200,13 @@ def create_reservation(
             preorder_tax_amount=preorder_tax_amount if preorder_snapshot else Decimal("0.00"),
             preorder_offer_id=preorder_offer.id if preorder_offer else None,
             preorder_offer_code=preorder_offer_code,
-            **fee_quote,
+            **{**fee_quote, "fee_amount": fee_amount},
+            campaign_id=applied_campaign.campaign.id if applied_campaign else None,
+            campaign_code=applied_campaign.campaign.coupon_code if applied_campaign else None,
+            campaign_title=applied_campaign.campaign.title if applied_campaign else None,
+            campaign_discount_amount=applied_campaign.discount_amount if applied_campaign else Decimal("0.00"),
+            fee_before_discount=applied_campaign.fee_before_discount if applied_campaign else None,
+            client_request_key=idempotency_key,
         )
         db.add(item)
         db.flush()
@@ -1094,6 +1244,17 @@ def create_reservation(
             )
         db.commit()  # releases the table, offer and wallet locks before any provider call
     except HTTPException:
+        raise
+    except IntegrityError as exc:
+        # Final guards: the idempotency unique index and the overlap exclusion constraint.
+        db.rollback()
+        replayed = replay_booking(db, customer, idempotency_key, payload)
+        if replayed is not None:
+            response.status_code = status.HTTP_200_OK
+            response.headers["Idempotent-Replayed"] = "true"
+            return replayed
+        if is_table_overlap_violation(exc):
+            raise HTTPException(status_code=409, detail=TABLE_TAKEN_DETAIL) from exc
         raise
     except Exception:
         db.rollback()
@@ -1145,16 +1306,7 @@ def start_razorpay_checkout(
     locked = db.query(Reservation).filter(Reservation.id == item.id).populate_existing().with_for_update().one()
     locked.razorpay_order_id = provider_order["id"]
     db.commit()
-    return {
-        "key_id": settings.razorpay_key_id,
-        "order_id": provider_order["id"],
-        "amount": provider_order["amount"],
-        "currency": "INR",
-        "name": "DineBook",
-        "description": f"Reservation and preorder · {restaurant.name}"
-        if includes_preorder
-        else f"Reservation fee · {restaurant.name}",
-    }
+    return checkout_payload(locked, restaurant, provider_order["id"], int(provider_order["amount"]))
 
 
 @customer_router.get("")
@@ -1249,6 +1401,52 @@ def get_my_reservation(
     if item is None:
         raise HTTPException(status_code=404, detail="Reservation not found.")
     return reservation_data(item, db)
+
+
+@customer_router.get("/{reservation_id}/hold")
+def get_my_reservation_hold(
+    reservation_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
+) -> dict:
+    """Lightweight hold status for the checkout countdown (owner only; 404 for anyone else)."""
+    item = db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Reservation not found.")
+    return {
+        "reservation_id": str(item.id),
+        "status": item.status,
+        "payment_status": item.payment_status,
+        "payment_method": item.payment_method,
+        **hold_state(item),
+    }
+
+
+@customer_router.post("/{reservation_id}/payment/checkout")
+def resume_reservation_checkout(
+    reservation_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
+) -> dict:
+    """Reopen Razorpay checkout for the caller's still-active hold (e.g. after closing the payment sheet).
+
+    Reuses the order created with the hold, so no provider call and no new
+    amount. Refused once the hold has lapsed: the tables may already be someone else's.
+    """
+    item = db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Reservation not found.")
+    if item.payment_status == PaymentStatus.PAID:
+        raise HTTPException(status_code=409, detail="This reservation is already paid.")
+    if item.payment_method != PaymentMethod.RAZORPAY or not item.razorpay_order_id:
+        raise HTTPException(status_code=409, detail="This reservation has no online payment to complete.")
+    if item.status != ReservationStatus.PENDING_PAYMENT:
+        raise HTTPException(status_code=409, detail="This reservation is no longer awaiting payment.")
+    expires_at = item.hold_expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at is None or expires_at - datetime.now(timezone.utc) < CHECKOUT_MIN_REMAINING:
+        raise HTTPException(status_code=409, detail=HOLD_EXPIRED_DETAIL)
+    restaurant = db.get(Restaurant, item.restaurant_id)
+    return checkout_payload(
+        item, restaurant, item.razorpay_order_id, razorpay.to_minor_units(online_payment_total(item))
+    )
 
 
 @customer_router.post("/{reservation_id}/payment/verify")
@@ -1697,13 +1895,8 @@ def manager_update_reservation_status(
     )
     if item is None:
         raise HTTPException(status_code=404, detail="Reservation not found for this restaurant.")
-    transitions = {
-        ReservationStatus.PENDING_PAYMENT: {ReservationStatus.REJECTED},
-        ReservationStatus.CONFIRMED: {ReservationStatus.SEATED, ReservationStatus.NO_SHOW},
-        ReservationStatus.SEATED: {ReservationStatus.COMPLETED},
-    }
     already_seated = item.status == payload.status == ReservationStatus.SEATED
-    if not already_seated and payload.status not in transitions.get(item.status, set()):
+    if not already_seated and not can_transition(item.status, payload.status, MANAGER_STATUS_TRANSITIONS):
         raise HTTPException(status_code=409, detail=f"Reservation cannot move from {item.status} to {payload.status}.")
     if payload.status == ReservationStatus.COMPLETED:
         pending_orders = (

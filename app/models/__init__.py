@@ -16,6 +16,7 @@ from app.models.offers import (
     OfferEligibleCategory,
     OfferRedemption,
 )
+from app.models.campaigns import CampaignStatus, CampaignType, PromotionalCampaign
 from app.models.realtime import RealtimeEvent, WebhookReceipt
 from app.models.reviews import Review, ReviewFlag, ReviewReply, ReviewModerationEvent
 from app.models.notifications import Notification, NotificationPreference
@@ -26,6 +27,9 @@ from app.models.customer_settings import CustomerSettings
 from app.models.customer_ai import CustomerAIConversation, CustomerAITurn, CustomerAIMessage, CustomerAIKnowledge
 
 __all__ = [
+    "CampaignStatus",
+    "CampaignType",
+    "PromotionalCampaign",
     "CustomerAIConversation",
     "CustomerAITurn",
     "CustomerAIMessage",

@@ -117,13 +117,19 @@ def build_reservation_invoice_pdf(
         y -= height
         page.append(f"0.85 0.88 0.89 RG 0.5 w 48 {y + 5} m 547 {y + 5} l S")
 
-    summary = 122 + (5 if has_preorder else 3) * 14
+    summary = 122 + (6 if has_preorder else 4) * 14
     if y - summary < 65:
         page, y = start_page(continued=True)
     y -= 12
-    subtotal = fee + preorder_subtotal if has_preorder else fee
+    # fee_amount is the charged (post-campaign) fee; the line items above show the gross fee.
+    campaign_discount = Decimal(getattr(item, "campaign_discount_amount", 0) or 0)
+    gross_fee = fee + campaign_discount
+    subtotal = gross_fee + preorder_subtotal if has_preorder else gross_fee
     total = fee + preorder_amount if has_preorder else fee
     totals: list[tuple[str, Decimal]] = [("Subtotal", subtotal)]
+    if campaign_discount:
+        label = getattr(item, "campaign_code", None) or getattr(item, "campaign_title", None) or "Offer"
+        totals.append((f"Campaign discount · {label}", -campaign_discount))
     if preorder_discount:
         totals.append((f"Offer discount · {item.preorder_offer_code or 'Offer'}", -preorder_discount))
     if has_preorder and Decimal(item.preorder_tax_amount or 0):

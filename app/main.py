@@ -1,10 +1,12 @@
 import asyncio
 import contextlib
+import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from sqlalchemy.exc import IntegrityError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
@@ -94,6 +96,12 @@ from app.routers.admin.admin_profile import router as admin_profile_router
 from app.routers.admin.admin_settings import router as admin_settings_router
 from app.routers.customer.customer_ai import router as customer_ai_router
 from app.routers.manager.manager_ai import router as manager_ai_router
+from app.routers.customer.customer_campaigns import (
+    customer_router as customer_campaigns_router,
+    public_router as public_campaigns_router,
+)
+from app.routers.manager.manager_campaigns import router as manager_campaigns_router
+from app.routers.admin.admin_campaigns import router as admin_campaigns_router
 from app.services.ollama_service import ollama_service
 from app.services.reservation_expiry import run_expiry_loop
 
@@ -114,6 +122,17 @@ async def lifespan(app):
 
 
 app = FastAPI(title="DineBook API", version="0.1.0", lifespan=lifespan)
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_error_handler(request: Request, exc: IntegrityError) -> JSONResponse:
+    """Turn the database double-booking guard into a user-facing 409; anything else stays a 500."""
+    if "ex_reservation_tables_no_overlap" in str(getattr(exc, "orig", exc)):
+        return JSONResponse({"detail": "A selected table is no longer available. Choose again."}, status_code=409)
+    logging.getLogger(__name__).error(
+        "Unhandled integrity error on %s (%s)", request.url.path, type(getattr(exc, "orig", exc)).__name__
+    )
+    return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
 
 
 def apply_security_headers(response, request_id: str, duration_ms: float) -> None:
@@ -272,6 +291,10 @@ app.include_router(notifications_router)
 app.include_router(customer_operating_hours_router)
 app.include_router(manager_operating_hours_router)
 app.include_router(chef_operating_hours_router)
+app.include_router(public_campaigns_router)
+app.include_router(customer_campaigns_router)
+app.include_router(manager_campaigns_router)
+app.include_router(admin_campaigns_router)
 app.include_router(admin_operating_hours_router)
 app.include_router(admin_profile_router)
 app.include_router(admin_settings_router)

@@ -52,7 +52,16 @@ def payment_source(db: Session, restaurant_id: uuid.UUID, reference: str) -> tup
 
 
 def locked_restaurant(db: Session, restaurant_id: uuid.UUID) -> Restaurant:
-    restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).with_for_update().first()
+    """Lock the restaurant row for a ledger write.
+
+    ``FOR NO KEY UPDATE`` (not ``FOR UPDATE``): ledger writers still exclude
+    each other, but the lock does not conflict with the ``FOR KEY SHARE`` lock
+    PostgreSQL takes when a reservation or order row referencing this
+    restaurant is inserted. With plain ``FOR UPDATE`` two concurrent bookings
+    of *different* tables at one restaurant deadlocked: each held a key-share
+    lock from its own insert and waited for the other's.
+    """
+    restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).with_for_update(key_share=True).first()
     if restaurant is None or restaurant.manager_id is None:
         raise HTTPException(status_code=409, detail="A restaurant manager is required.")
     return restaurant
