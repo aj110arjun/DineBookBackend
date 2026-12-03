@@ -45,6 +45,7 @@ from app.models.reservation import (
     ReservationStatus,
     ReservationTable,
 )
+from app.models.seating import ReservationStatusEvent
 from app.models.user import User
 from app.models.wallet import WalletAccount, WalletTransaction, WalletTransactionType
 from app.services.notifications import notify_reservation_status, notify_wallet_transaction
@@ -223,8 +224,39 @@ def record_reservation_event(
     previous_status: str | None = None,
     actor: User | None = None,
     reason: str | None = None,
+    *,
+    trigger: str | None = None,
+    notify: bool = True,
+    metadata: dict | None = None,
 ) -> None:
-    """Write the ``booking.updated`` realtime event and status notifications (same transaction)."""
+    """Record a status change in the caller's transaction.
+
+    Writes the ``booking.updated`` realtime event, the status notifications,
+    the append-only ``reservation_status_events`` history row, and — through
+    ``table_queue.on_reservation_status_change`` — the capacity outbox event
+    (when tables are released) and the linked Table Queue entry's status.
+    """
+    from app.services.table_queue import on_reservation_status_change
+
+    status_value = str(getattr(item.status, "value", item.status))
+    previous_value = str(getattr(previous_status, "value", previous_status)) if previous_status else None
+    db.add(
+        ReservationStatusEvent(
+            reservation_id=item.id,
+            previous_status=previous_value,
+            new_status=status_value,
+            trigger=(trigger or ("created" if previous_value is None else "status_change"))[:40],
+            actor_id=actor.id if actor else None,
+            actor_role=str(getattr(actor.role, "value", actor.role)) if actor else None,
+            reason=reason[:500] if reason else None,
+            metadata_json={
+                "allocation_type": item.allocation_type,
+                "payment_status": item.payment_status,
+                **(metadata or {}),
+            },
+        )
+    )
+    on_reservation_status_change(db, item, previous_status, actor, reason)
     data = {
         "status": item.status,
         "payment_status": item.payment_status,
@@ -243,7 +275,8 @@ def record_reservation_event(
             data=data,
         )
     )
-    notify_reservation_status(db, item)
+    if notify:
+        notify_reservation_status(db, item)
 
 
 # --------------------------------------------------------------------------- refunds / cancel
@@ -354,7 +387,19 @@ def cancel_reservation_record(
         item.payment_status = PaymentStatus.FAILED
     if item.preorder_payment_status == PaymentStatus.PENDING:
         item.preorder_payment_status = ReservationStatus.CANCELLED
-    record_reservation_event(db, item, previous_status, actor, reason)
+    record_reservation_event(
+        db,
+        item,
+        previous_status,
+        actor,
+        reason,
+        trigger="cancellation",
+        metadata={
+            "refund_amount": str(refund_amount),
+            "refund_destination": "DINEBOOK_WALLET" if refund_amount > 0 else None,
+            "full_refund": full_refund,
+        },
+    )
     return refund_amount
 
 

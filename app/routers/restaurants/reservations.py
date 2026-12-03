@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Annotated
 from datetime import date, datetime, time, timedelta, timezone
@@ -47,6 +48,7 @@ from app.services.restaurant_wallet import record_restaurant_payment
 from app.services import razorpay
 from app.services.reservation_booking import (  # noqa: F401 - re-exported for existing importers
     PREORDER_ORDER_NAMESPACE,
+    reservation_table_ids,
     apply_captured_payment,
     cancel_reservation_record,
     confirm_desk_payment,
@@ -76,8 +78,24 @@ from app.services.table_recommendation import (
 )
 from app.services.reservation_pricing import reservation_fee_quote
 from app.services.promotional_campaigns import apply_campaign_to_fee, resolve_booking_campaign
+from app.models.seating import AllocationType
+from app.services.seating_allocation import (
+    FLEXI_HELD_STATUS,
+    FULLY_BOOKED_MESSAGE,
+    PolicyView,
+    allocate_tables_locked,
+    allocation_summary,
+    is_public,
+    load_policy,
+    lock_policy,
+    slot_window,
+)
+from app.services.table_queue import enqueue_capacity_event, process_capacity_events
+from app.models.seating import ReservationStatusEvent
+from app.db.database import SessionLocal
 
 
+logger = logging.getLogger(__name__)
 customer_router = APIRouter(prefix="/api/customer/reservations", tags=["reservations"])
 manager_router = APIRouter(prefix="/api/manager/reservations", tags=["manager reservations"])
 manager_calendar_router = APIRouter(prefix="/api/manager/calendar", tags=["manager calendar"])
@@ -151,6 +169,10 @@ class ReservationCreate(BaseModel):
     # and/or its campaign code. The discount is always computed on the server.
     campaign_id: uuid.UUID | None = None
     campaign_code: str | None = Field(default=None, max_length=40)
+    # TABLES: the customer chose the tables (default, unchanged contract).
+    # AUTO: the allocation engine chooses — Table Confirmed if public tables fit,
+    # otherwise Flexi Seating when the restaurant offers it, otherwise 409.
+    allocation_mode: str = Field(default="TABLES", pattern="^(TABLES|AUTO)$")
 
     @field_validator("start_time")
     @classmethod
@@ -165,6 +187,8 @@ class ReservationCreate(BaseModel):
             raise ValueError("Select each table only once.")
         if self.table_id and self.table_ids and self.table_ids != [self.table_id]:
             raise ValueError("Provide either table_id or table_ids, or matching selections.")
+        if self.allocation_mode == "AUTO" and (self.table_id or self.table_ids):
+            raise ValueError("Leave tables empty when the restaurant allocates your seating.")
         return self
 
 
@@ -203,13 +227,19 @@ class ReservationPaymentVerification(BaseModel):
     razorpay_signature: str = Field(min_length=32, max_length=256)
 
 
-def reservation_data(item: Reservation, db: Session, include_orders: bool = True) -> dict:
+def reservation_data(item: Reservation, db: Session, include_orders: bool = True, audience: str = "staff") -> dict:
     """Serialize one reservation (see :func:`reservations_data` for lists)."""
-    return reservations_data([item], db, include_orders=include_orders)[0]
+    return reservations_data([item], db, include_orders=include_orders, audience=audience)[0]
 
 
-def reservations_data(items: list[Reservation], db: Session, include_orders: bool = True) -> list[dict]:
-    """Serialize reservations with a fixed number of queries (no per-row lookups)."""
+def reservations_data(
+    items: list[Reservation], db: Session, include_orders: bool = True, audience: str = "staff"
+) -> list[dict]:
+    """Serialize reservations with a fixed number of queries (no per-row lookups).
+
+    ``audience="customer"`` hides the provisional tables of a Flexi Seating
+    booking until the restaurant finalises its seating.
+    """
     if not items:
         return []
     ids = [item.id for item in items]
@@ -233,7 +263,7 @@ def reservations_data(items: list[Reservation], db: Session, include_orders: boo
             .order_by(FoodOrder.created_at.asc(), FoodOrder.id)
         ):
             orders[order.reservation_id].append(order)
-    return [
+    payloads = [
         _reservation_payload(
             item,
             customers.get(item.user_id),
@@ -243,6 +273,11 @@ def reservations_data(items: list[Reservation], db: Session, include_orders: boo
         )
         for item in items
     ]
+    if audience == "customer":
+        for payload in payloads:
+            if payload["seating_status"] == "PENDING_ASSIGNMENT":
+                payload["tables"] = []
+    return payloads
 
 
 def hold_state(item: Reservation, now: datetime | None = None) -> dict:
@@ -314,7 +349,7 @@ def replay_booking(db: Session, customer: User, key: str | None, payload: "Reser
         or existing.start_time != payload.start_time
     ):
         raise HTTPException(status_code=422, detail="This booking request key was already used for another booking.")
-    result = reservation_data(existing, db)
+    result = reservation_data(existing, db, audience="customer")
     if existing.payment_method == PaymentMethod.RAZORPAY and existing.razorpay_order_id and result["hold_active"]:
         restaurant = db.get(Restaurant, existing.restaurant_id)
         result["payment_checkout"] = checkout_payload(
@@ -440,6 +475,7 @@ def _reservation_payload(
             }
             for order in food_orders
         ],
+        **allocation_fields(item),
         "tables": [
             {
                 "id": str(a.table.id),
@@ -451,6 +487,18 @@ def _reservation_payload(
             }
             for a in assignments
         ],
+    }
+
+
+def allocation_fields(item: Reservation) -> dict:
+    """Customer-facing allocation vocabulary (Table Confirmed / Flexi Seating)."""
+    flexi = item.allocation_type == AllocationType.FLEXI.value
+    return {
+        "allocation_type": item.allocation_type or AllocationType.TABLE.value,
+        "allocation_label": "Flexi Seating" if flexi else "Table Confirmed",
+        "seating_status": ("ASSIGNED" if item.seating_assigned_at else "PENDING_ASSIGNMENT") if flexi else "ASSIGNED",
+        "seating_assigned_at": item.seating_assigned_at.isoformat() if item.seating_assigned_at else None,
+        "queue_entry_id": str(item.queue_entry_id) if item.queue_entry_id else None,
     }
 
 
@@ -593,6 +641,35 @@ def floor_layout_data(
     ]
 
 
+def customer_statuses(tables: list[DiningTable], statuses: dict, policy: PolicyView) -> dict:
+    """Statuses for the customer floor plan: free tables held for Flexi Seating are not selectable."""
+    return {
+        table.id: (
+            FLEXI_HELD_STATUS
+            if statuses.get(table.id) == "available" and not is_public(table, policy)
+            else statuses.get(table.id, table.status)
+        )
+        for table in tables
+    }
+
+
+def candidate_start_times(db: Session, restaurant_id: uuid.UUID, day: date, duration_minutes: int) -> list[time]:
+    """30-minute start times on ``day`` whose stay fits inside an operating period."""
+    periods, _ = effective_periods(db, restaurant_id, day)
+    starts: list[time] = []
+    for period in periods:
+        opens = time.fromisoformat(period["opens"])
+        closes = time.fromisoformat(period["closes"])
+        opening = opens.hour * 60 + opens.minute
+        closing = closes.hour * 60 + closes.minute
+        if closing <= opening:
+            closing += 24 * 60
+        for minute in range(opening, closing - duration_minutes + 1, 30):
+            if minute < 24 * 60:
+                starts.append(time(minute // 60, minute % 60))
+    return starts
+
+
 @customer_router.get("/availability")
 def availability(
     restaurant_id: uuid.UUID,
@@ -639,7 +716,20 @@ def availability(
     # and the recommendations. Recommendations are advisory: booking re-locks
     # and re-validates the chosen tables.
     layout_tables = load_layout_tables(db, restaurant_id)
-    statuses = slot_statuses(db, layout_tables, reservation_date, start_time, duration_minutes)
+    raw_statuses = slot_statuses(db, layout_tables, reservation_date, start_time, duration_minutes)
+    seating_policy = load_policy(db, restaurant_id)
+    statuses = customer_statuses(layout_tables, raw_statuses, seating_policy)
+    allocation = allocation_summary(
+        db,
+        restaurant_id,
+        slot_window(reservation_date, start_time, duration_minutes),
+        duration_minutes,
+        number_of_guests,
+        tables=layout_tables,
+        statuses=raw_statuses,
+        candidate_starts=candidate_start_times(db, restaurant_id, reservation_date, duration_minutes),
+        policy=seating_policy,
+    )
 
     return {
         "restaurant_id": str(restaurant_id),
@@ -658,6 +748,8 @@ def availability(
         ),
         "requested_guests": number_of_guests,
         "recommendations": recommend_for_slot(layout_tables, statuses, number_of_guests),
+        # Allocation engine outcome: TABLE_CONFIRMED / FLEXI_SEATING / TABLE_QUEUE / FULLY_BOOKED.
+        "allocation": allocation,
     }
 
 
@@ -681,6 +773,7 @@ def reservation_time_slots(
     slots = []
     # Load the floor plan once; only the per-slot booking overlap is re-queried.
     layout_tables = load_layout_tables(db, restaurant_id) if operating_periods else []
+    seating_policy = load_policy(db, restaurant_id)
     if operating_periods:
         now = datetime.now(RESTAURANT_TIMEZONE)
         for period in operating_periods:
@@ -700,7 +793,11 @@ def reservation_time_slots(
                 if slot_day <= now.date() or (slot_day == now.date() and start <= now.replace(tzinfo=None).time()):
                     continue
 
-                statuses = slot_statuses(db, layout_tables, reservation_date, start, duration_minutes)
+                statuses = customer_statuses(
+                    layout_tables,
+                    slot_statuses(db, layout_tables, reservation_date, start, duration_minutes),
+                    seating_policy,
+                )
 
                 slots.append(
                     {
@@ -1086,6 +1183,25 @@ def create_reservation(
         )
     try:
         requested_table_ids = payload.table_ids or ([payload.table_id] if payload.table_id else [])
+        allocation_type = AllocationType.TABLE.value
+        if payload.allocation_mode == "AUTO":
+            # Locked after the campaign and before the tables (documented lock order).
+            seating_policy = PolicyView.of(lock_policy(db, restaurant.id))
+            allocation = allocate_tables_locked(
+                db,
+                restaurant.id,
+                slot_window(payload.reservation_date, payload.start_time, payload.duration_minutes),
+                payload.duration_minutes,
+                payload.number_of_guests,
+                seating_policy,
+            )
+            if allocation is None:
+                db.rollback()
+                raise HTTPException(status_code=409, detail={"code": "FULLY_BOOKED", "message": FULLY_BOOKED_MESSAGE})
+            requested_table_ids = [table.id for table in allocation.tables]
+            allocation_type = allocation.allocation_type
+        else:
+            seating_policy = load_policy(db, restaurant.id)
 
         if not requested_table_ids or len(set(requested_table_ids)) != len(requested_table_ids):
             raise HTTPException(
@@ -1098,6 +1214,14 @@ def create_reservation(
         # All requested tables are validated before anything is written, so a
         # request either holds every table or none (no partial holds).
         available_by_id = lock_tables(db, restaurant.id, requested_table_ids)
+        if allocation_type == AllocationType.TABLE.value and any(
+            not is_public(table, seating_policy) for table in available_by_id.values()
+        ):
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="A selected table is held by the restaurant for Flexi Seating. Choose another table.",
+            )
         release_lapsed_holds(db, available_by_id.keys())
         slot = Reservation(
             id=uuid.uuid4(), reservation_date=payload.reservation_date, start_time=payload.start_time, end_time=end
@@ -1207,6 +1331,7 @@ def create_reservation(
             campaign_discount_amount=applied_campaign.discount_amount if applied_campaign else Decimal("0.00"),
             fee_before_discount=applied_campaign.fee_before_discount if applied_campaign else None,
             client_request_key=idempotency_key,
+            allocation_type=allocation_type,
         )
         db.add(item)
         db.flush()
@@ -1268,7 +1393,7 @@ def create_reservation(
     db.refresh(item)
     if item.status == ReservationStatus.CONFIRMED and item.payment_status == PaymentStatus.PAID:
         background_tasks.add_task(send_reservation_confirmation_in_background, item.id)
-    result = reservation_data(item, db)
+    result = reservation_data(item, db, audience="customer")
     if checkout:
         result["payment_checkout"] = checkout
     return result
@@ -1329,7 +1454,7 @@ def my_reservations(
     query = db.query(Reservation).filter(Reservation.user_id == customer.id)
     if not isinstance(page, int):
         items = query.order_by(Reservation.reservation_date.desc(), Reservation.start_time.desc()).all()
-        return reservations_data(items, db)
+        return reservations_data(items, db, audience="customer")
     restaurants = [
         {"id": str(row.id), "name": row.name}
         for row in db.query(Restaurant)
@@ -1374,7 +1499,7 @@ def my_reservations(
     }[sort]
     items = query.order_by(*ordering, Reservation.id).offset((page - 1) * page_size).limit(page_size).all()
     return {
-        "items": reservations_data(items, db),
+        "items": reservations_data(items, db, audience="customer"),
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -1400,7 +1525,7 @@ def get_my_reservation(
     item = db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
     if item is None:
         raise HTTPException(status_code=404, detail="Reservation not found.")
-    return reservation_data(item, db)
+    return reservation_data(item, db, audience="customer")
 
 
 @customer_router.get("/{reservation_id}/hold")
@@ -1465,7 +1590,7 @@ def verify_reservation_payment(
     if item.payment_status == PaymentStatus.PAID:
         if item.status == ReservationStatus.CONFIRMED:
             background_tasks.add_task(send_reservation_confirmation_in_background, item.id)
-        return reservation_data(item, db)
+        return reservation_data(item, db, audience="customer")
     if item.payment_method != PaymentMethod.RAZORPAY or item.razorpay_order_id != payload.razorpay_order_id:
         raise HTTPException(status_code=409, detail="Payment does not match this reservation.")
     if not razorpay.is_configured():
@@ -1497,7 +1622,7 @@ def verify_reservation_payment(
         item.payment_status == PaymentStatus.REFUNDED and item.razorpay_payment_id == payload.razorpay_payment_id
     ):
         db.commit()
-        return reservation_data(item, db)  # the webhook applied this payment meanwhile
+        return reservation_data(item, db, audience="customer")  # the webhook applied this payment meanwhile
     if item.status not in (ReservationStatus.PENDING_PAYMENT, ReservationStatus.EXPIRED):
         raise HTTPException(status_code=409, detail="This reservation is no longer awaiting payment.")
     outcome = apply_captured_payment(db, item, payload.razorpay_payment_id, actor=customer)
@@ -1530,12 +1655,27 @@ def verify_reservation_payment(
         raise HTTPException(status_code=409, detail=item.status_reason)
     db.refresh(item)
     background_tasks.add_task(send_reservation_confirmation_in_background, item.id)
-    return reservation_data(item, db)
+    return reservation_data(item, db, audience="customer")
+
+
+def process_released_capacity() -> None:
+    """Best-effort immediate queue promotion after a commit that released capacity.
+
+    The periodic worker (``app.services.table_queue_worker``) processes the same
+    outbox rows, so a failure here only delays promotion.
+    """
+    try:
+        process_capacity_events(SessionLocal)
+    except Exception:
+        logger.exception("Immediate capacity processing failed; the worker will retry")
 
 
 @customer_router.post("/{reservation_id}/cancel")
 def cancel_reservation(
-    reservation_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
+    reservation_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    customer: User = Depends(current_customer),
+    db: Session = Depends(get_db),
 ) -> dict:
     item = (
         db.query(Reservation)
@@ -1561,6 +1701,7 @@ def cancel_reservation(
         )
     refund_amount = cancel_reservation_record(db, item, customer, "Reservation cancelled by customer.")
     db.commit()
+    background_tasks.add_task(process_released_capacity)
     return {"message": "Reservation cancelled.", "wallet_refund": float(refund_amount)}
 
 
@@ -1883,6 +2024,7 @@ def manager_reservation_detail(
 def manager_update_reservation_status(
     reservation_id: uuid.UUID,
     payload: ManagerReservationStatus,
+    background_tasks: BackgroundTasks,
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -1951,6 +2093,7 @@ def manager_update_reservation_status(
     if not already_seated:
         record_reservation_event(db, item, previous_status, manager, payload.reason)
     db.commit()
+    background_tasks.add_task(process_released_capacity)
     db.refresh(item)
     result = reservation_data(item, db)
     result["wallet_refund"] = float(refund_amount)
@@ -2125,6 +2268,7 @@ def manager_confirm_preorder_payment(
 @manager_router.post("/{reservation_id}/cancel")
 def manager_cancel_reservation(
     reservation_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     payload: ManagerReservationCancellation | None = None,
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
@@ -2161,7 +2305,243 @@ def manager_cancel_reservation(
     reason = payload.reason.strip() if payload and payload.reason else None
     refund_amount = cancel_reservation_record(db, item, manager, reason, full_refund=True)
     db.commit()
+    background_tasks.add_task(process_released_capacity)
     return {"message": "Reservation cancelled.", "wallet_refund": float(refund_amount)}
+
+
+STATUS_TIMELINE_LABELS = {
+    ReservationStatus.PENDING_PAYMENT.value: "Table held — awaiting payment",
+    ReservationStatus.CONFIRMED.value: "Confirmed",
+    ReservationStatus.SEATED.value: "Seated",
+    ReservationStatus.COMPLETED.value: "Completed",
+    ReservationStatus.CANCELLED.value: "Cancelled",
+    ReservationStatus.REJECTED.value: "Declined by the restaurant",
+    ReservationStatus.NO_SHOW.value: "Marked as no-show",
+    ReservationStatus.EXPIRED.value: "Hold expired",
+}
+TRIGGER_TIMELINE_LABELS = {
+    "queue_promotion": "Table offered from the Table Queue",
+    "queue_offer_accepted": "Table Queue offer accepted",
+    "seating_assigned": "Table assigned by the restaurant",
+}
+
+
+def reservation_timeline(db: Session, item: Reservation, *, for_staff: bool) -> list[dict]:
+    """Status history of a booking, oldest first (falls back to timestamps for older bookings)."""
+    rows = (
+        db.query(ReservationStatusEvent)
+        .filter(ReservationStatusEvent.reservation_id == item.id)
+        .order_by(ReservationStatusEvent.id)
+        .all()
+    )
+    events: list[dict] = []
+    for row in rows:
+        label = TRIGGER_TIMELINE_LABELS.get(row.trigger) or STATUS_TIMELINE_LABELS.get(row.new_status, row.new_status)
+        if row.trigger == "created" and item.allocation_type == AllocationType.FLEXI.value:
+            label = f"Flexi Seating booked · {label.lower()}"
+        event: dict[str, object] = {
+            "status": row.new_status,
+            "previous_status": row.previous_status,
+            "label": label,
+            "trigger": row.trigger,
+            "reason": row.reason,
+            "at": row.created_at.isoformat() if row.created_at else None,
+        }
+        metadata = row.metadata_json or {}
+        if metadata.get("refund_amount") not in (None, "0", "0.00"):
+            event["refund_amount"] = metadata["refund_amount"]
+            event["refund_destination"] = metadata.get("refund_destination")
+        if for_staff:
+            event["actor_role"] = row.actor_role
+            event["metadata"] = metadata
+        events.append(event)
+    if not events:  # bookings created before the status history existed
+        created = item.created_at.isoformat() if item.created_at else None
+        events.append({"status": "CREATED", "label": "Reservation created", "trigger": "created", "at": created})
+        if item.paid_at:
+            events.append(
+                {"status": "CONFIRMED", "label": "Confirmed", "trigger": "payment", "at": item.paid_at.isoformat()}
+            )
+        if item.checked_in_at:
+            events.append(
+                {
+                    "status": "SEATED",
+                    "label": "Seated",
+                    "trigger": "status_change",
+                    "at": item.checked_in_at.isoformat(),
+                }
+            )
+        if item.completed_at:
+            events.append(
+                {
+                    "status": "COMPLETED",
+                    "label": "Completed",
+                    "trigger": "status_change",
+                    "at": item.completed_at.isoformat(),
+                }
+            )
+        if item.status in (
+            ReservationStatus.CANCELLED,
+            ReservationStatus.EXPIRED,
+            ReservationStatus.REJECTED,
+            ReservationStatus.NO_SHOW,
+        ):
+            events.append(
+                {
+                    "status": item.status,
+                    "label": STATUS_TIMELINE_LABELS.get(item.status, item.status),
+                    "trigger": "status_change",
+                    "reason": item.status_reason,
+                    "at": item.updated_at.isoformat() if item.updated_at else None,
+                }
+            )
+    return events
+
+
+@customer_router.get("/{reservation_id}/timeline")
+def my_reservation_timeline(
+    reservation_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
+) -> dict:
+    item = db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Reservation not found.")
+    return {
+        "reservation_id": str(item.id),
+        **allocation_fields(item),
+        "events": reservation_timeline(db, item, for_staff=False),
+    }
+
+
+@manager_router.get("/{reservation_id}/timeline")
+def manager_reservation_timeline(
+    reservation_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+) -> dict:
+    restaurant = restaurant_for_staff(manager, db)
+    item = (
+        db.query(Reservation)
+        .filter(Reservation.id == reservation_id, Reservation.restaurant_id == restaurant.id)
+        .first()
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="Reservation not found for this restaurant.")
+    return {
+        "reservation_id": str(item.id),
+        **allocation_fields(item),
+        "events": reservation_timeline(db, item, for_staff=True),
+    }
+
+
+class ManagerSeatingAssignment(BaseModel):
+    table_ids: list[uuid.UUID] = Field(min_length=1, max_length=6)
+
+    @model_validator(mode="after")
+    def unique_tables(self):
+        if len(set(self.table_ids)) != len(self.table_ids):
+            raise ValueError("Select each table only once.")
+        return self
+
+
+@manager_router.post("/{reservation_id}/seating")
+def manager_assign_seating(
+    reservation_id: uuid.UUID,
+    payload: ManagerSeatingAssignment,
+    background_tasks: BackgroundTasks,
+    manager: User = Depends(current_manager),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Assign (or move) the tables of an upcoming booking; finalises Flexi Seating.
+
+    Lock order: reservation row → table rows. The new tables are re-validated
+    after the lock and the exclusion constraint guards the swap; the fee the
+    customer paid does not change. Released tables feed the Table Queue.
+    """
+    restaurant = restaurant_for_staff(manager, db)
+    item = (
+        db.query(Reservation)
+        .filter(Reservation.id == reservation_id, Reservation.restaurant_id == restaurant.id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="Reservation not found for this restaurant.")
+    if item.status not in (ReservationStatus.CONFIRMED, ReservationStatus.PENDING_PAYMENT) or hold_expired(item):
+        raise HTTPException(status_code=409, detail="Tables can only be assigned to an upcoming active booking.")
+    previous_ids = reservation_table_ids(db, item)
+    tables = lock_tables(db, restaurant.id, payload.table_ids)
+    if set(tables) != set(payload.table_ids):
+        raise HTTPException(status_code=409, detail="A selected table is not bookable.")
+    release_lapsed_holds(db, tables.keys())
+    if unavailable_table_ids(db, item, tables, payload.table_ids):
+        raise HTTPException(status_code=409, detail=TABLE_TAKEN_DETAIL)
+    seats = sum(int(table.capacity) for table in tables.values())
+    if seats < item.number_of_guests:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The selected tables seat {seats}; this party needs {item.number_of_guests} seats.",
+        )
+    try:
+        db.query(ReservationTable).filter(ReservationTable.reservation_id == item.id).delete(synchronize_session=False)
+        db.flush()
+        db.add_all([ReservationTable(reservation_id=item.id, table_id=table_id) for table_id in payload.table_ids])
+        item.seating_assigned_at = datetime.now(timezone.utc)
+        item.seating_assigned_by = manager.id
+        table_numbers = ", ".join(tables[table_id].table_number for table_id in payload.table_ids)
+        db.add(
+            ReservationStatusEvent(
+                reservation_id=item.id,
+                previous_status=item.status,
+                new_status=item.status,
+                trigger="seating_assigned",
+                actor_id=manager.id,
+                actor_role="MANAGER",
+                reason=f"Table {table_numbers}",
+                metadata_json={
+                    "allocation_type": item.allocation_type,
+                    "previous_table_ids": [str(table_id) for table_id in previous_ids],
+                    "table_ids": [str(table_id) for table_id in payload.table_ids],
+                },
+            )
+        )
+        db.add(
+            RealtimeEvent(
+                user_id=item.user_id,
+                restaurant_id=item.restaurant_id,
+                event_type="booking.updated",
+                resource_id=str(item.id),
+                data={"status": item.status, "seating_status": "ASSIGNED"},
+            )
+        )
+        customer = db.get(User, item.user_id)
+        if customer is not None:
+            create_notification(
+                db,
+                customer,
+                notification_type="reservation.seating_assigned",
+                category=NotificationCategory.RESERVATION,
+                title="Your table is assigned",
+                message=f"{restaurant.name} assigned table {table_numbers} to your reservation.",
+                restaurant_id=item.restaurant_id,
+                entity_type="reservation",
+                entity_id=item.id,
+                action_url=f"/customer/profile/reservations/{item.id}",
+                dedupe_key=f"reservation:{item.id}:seating:{','.join(sorted(str(t) for t in payload.table_ids))}",
+            )
+        released = set(previous_ids) - set(payload.table_ids)
+        if released:
+            enqueue_capacity_event(
+                db, item.restaurant_id, item.reservation_date, "seating.reassigned", source_reservation_id=item.id
+            )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_table_overlap_violation(exc):
+            raise HTTPException(status_code=409, detail=TABLE_TAKEN_DETAIL) from exc
+        raise
+    if released:
+        background_tasks.add_task(process_released_capacity)
+    db.refresh(item)
+    return reservation_data(item, db)
 
 
 @chef_router.get("/upcoming")

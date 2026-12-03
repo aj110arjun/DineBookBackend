@@ -75,6 +75,16 @@ class Settings(BaseSettings):
     # Cleaning/turnover gap kept free after every booking of a table. 0 keeps
     # back-to-back bookings (one ending 20:30, the next starting 20:30) allowed.
     reservation_turnover_buffer_minutes: int = Field(default=0, ge=0, le=120)
+    # Smart seating allocation (Flexi Seating / Table Queue). How often each worker
+    # processes released capacity (queue promotions) and expires stale queue
+    # entries; 0 disables the loop (capacity is still processed inline after
+    # cancellations through a background task).
+    table_queue_interval_seconds: int = Field(default=30, ge=0, le=3600)
+    table_queue_event_batch: int = Field(default=20, ge=1, le=500)
+    # Most queue entries evaluated per capacity event (bounds each promotion run).
+    table_queue_scan_limit: int = Field(default=50, ge=1, le=500)
+    # Nearby alternative start times suggested when a slot is fully booked.
+    fully_booked_suggestion_limit: int = Field(default=4, ge=0, le=12)
     # Table-combination policy used by automatic seating recommendations
     # (app/services/seating_layout.py). Manual selection is not restricted.
     table_combination_max_tables: int = Field(default=3, ge=1, le=6)

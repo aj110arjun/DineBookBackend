@@ -43,6 +43,7 @@ os.environ.setdefault("FRONTEND_URL", "http://localhost:5173")
 os.environ["APP_ENV"] = "test"
 os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["RESERVATION_EXPIRY_INTERVAL_SECONDS"] = "0"
+os.environ["TABLE_QUEUE_INTERVAL_SECONDS"] = "0"
 os.environ["AUTH_COOKIE_SECURE"] = "false"
 # Never talk to real providers from tests.
 for _name in ("SMTP_HOST", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CLOUDINARY_API_SECRET"):

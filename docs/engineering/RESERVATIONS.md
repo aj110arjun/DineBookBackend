@@ -1,5 +1,8 @@
 # Reservation lifecycle
 
+See also [SMART_SEATING.md](SMART_SEATING.md): allocation engine, Flexi Seating, Table Queue,
+status history and the capacity outbox.
+
 ## States
 
 ```

@@ -142,3 +142,6 @@ class DiningTable(Base):
     zone: Mapped[FloorZone | None] = relationship(viewonly=True, foreign_keys=[zone_id, floor_id])
     grid_row: Mapped[int | None] = mapped_column(Integer, nullable=True)
     grid_col: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Held back for Flexi Seating: while the restaurant's Flexi Seating is enabled,
+    # customers cannot pick this table; only the allocation engine and managers assign it.
+    reserved_for_flexi: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")

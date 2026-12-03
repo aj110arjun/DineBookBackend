@@ -8,6 +8,13 @@ from app.models.menu import Category, Food, FoodImage, FoodVariant
 from app.models.user import AccountStatus, EmailVerificationCode, User, UserRole
 from app.models.dining import DiningTable, Floor, FloorZone, RestaurantFloor
 from app.models.reservation import Reservation, ReservationTable
+from app.models.seating import (
+    CapacityEvent,
+    QueuePromotion,
+    ReservationStatusEvent,
+    RestaurantReservationPolicy,
+    TableQueueEntry,
+)
 from app.models.wallet import WalletAccount, WalletTopUp, WalletTransaction, WalletTransfer
 from app.models.orders import FoodOrder
 from app.models.offers import (
@@ -55,6 +62,11 @@ __all__ = [
     "DiningTable",
     "Reservation",
     "ReservationTable",
+    "CapacityEvent",
+    "QueuePromotion",
+    "ReservationStatusEvent",
+    "RestaurantReservationPolicy",
+    "TableQueueEntry",
     "WalletAccount",
     "WalletTopUp",
     "WalletTransaction",
