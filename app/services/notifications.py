@@ -41,6 +41,8 @@ ALLOWED_ACTIONS = {
     "/customer/profile/reservations",
     "/customer/profile/wallet",
     "/customer/profile/reviews",
+    "/customer/profile/table-queue",
+    "/manager/table-queue",
     "/manager/orders",
     "/manager/reservations",
     "/manager/reviews",
@@ -189,7 +191,9 @@ def notify_order_status(db: Session, order, previous_status: str | None = None) 
 
 
 def notify_reservation_status(db: Session, reservation) -> None:
-    status = str(reservation.status)
+    # ``status`` may be a ``ReservationStatus`` member: str() of a str-Enum member is
+    # "ReservationStatus.CONFIRMED" on Python 3.11+, so read its value.
+    status = str(getattr(reservation.status, "value", reservation.status))
     customer = db.query(User).filter_by(id=reservation.user_id).first()
     if customer:
         create_notification(

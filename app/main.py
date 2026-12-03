@@ -104,20 +104,28 @@ from app.routers.manager.manager_campaigns import router as manager_campaigns_ro
 from app.routers.admin.admin_campaigns import router as admin_campaigns_router
 from app.services.ollama_service import ollama_service
 from app.services.reservation_expiry import run_expiry_loop
+from app.services.table_queue_worker import run_table_queue_loop
+from app.routers.restaurants.table_queue import (
+    customer_router as customer_table_queue_router,
+    manager_router as manager_table_queue_router,
+    policy_router as manager_seating_policy_router,
+)
 
 
 @asynccontextmanager
 async def lifespan(app):
-    expiry_task = None
+    tasks = []
     if settings.reservation_expiry_interval_seconds > 0:
-        expiry_task = asyncio.create_task(run_expiry_loop(), name="reservation-hold-expiry")
+        tasks.append(asyncio.create_task(run_expiry_loop(), name="reservation-hold-expiry"))
+    if settings.table_queue_interval_seconds > 0:
+        tasks.append(asyncio.create_task(run_table_queue_loop(), name="table-queue-promotion"))
     try:
         yield
     finally:
-        if expiry_task is not None:
-            expiry_task.cancel()
+        for task in tasks:
+            task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await expiry_task
+                await task
         await ollama_service.close()
 
 
@@ -284,6 +292,9 @@ app.include_router(admin_revenue_router)
 app.include_router(manager_revenue_router)
 app.include_router(chef_revenue_router)
 app.include_router(manager_reservations_router)
+app.include_router(customer_table_queue_router)
+app.include_router(manager_table_queue_router)
+app.include_router(manager_seating_policy_router)
 app.include_router(manager_calendar_router)
 app.include_router(chef_reservations_router)
 app.include_router(customer_orders_router)

@@ -89,6 +89,21 @@ class Reservation(Base):
             "status IN ('PENDING_PAYMENT','CONFIRMED','SEATED','COMPLETED','CANCELLED','REJECTED','NO_SHOW','EXPIRED')",
             name="ck_reservations_status",
         ),
+        CheckConstraint("allocation_type IN ('TABLE','FLEXI')", name="ck_reservations_allocation_type"),
+        # A queue entry is offered capacity at most once (idempotent promotion).
+        Index(
+            "uq_reservations_queue_entry",
+            "queue_entry_id",
+            unique=True,
+            postgresql_where=text("queue_entry_id IS NOT NULL"),
+        ),
+        # Flexi capacity checks scan overlapping Flexi Seating bookings of one restaurant and date.
+        Index(
+            "ix_reservations_flexi_day",
+            "restaurant_id",
+            "reservation_date",
+            postgresql_where=text("allocation_type = 'FLEXI'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -154,6 +169,18 @@ class Reservation(Base):
     status_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Client-generated Idempotency-Key of the booking request (double-submit protection).
     client_request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # How seating was secured (app/models/seating.py): TABLE = Table Confirmed,
+    # FLEXI = Flexi Seating (provisional tables, final assignment by the restaurant).
+    allocation_type: Mapped[str] = mapped_column(String(20), nullable=False, default="TABLE", server_default="TABLE")
+    # Set when the restaurant finalised the seating of a Flexi Seating booking.
+    seating_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    seating_assigned_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # The Table Queue entry this booking was offered to (promotion), if any.
+    queue_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("table_queue_entries.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )

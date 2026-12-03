@@ -95,6 +95,7 @@ def make_table(
     fee: Decimal = Decimal("250.00"),
     row: int | None = None,
     col: int | None = None,
+    **overrides,
 ) -> DiningTable:
     table = DiningTable(
         restaurant_id=floor.restaurant_id,
@@ -104,6 +105,7 @@ def make_table(
         reservation_fee=fee,
         grid_row=row,
         grid_col=col,
+        **overrides,
     )
     db.add(table)
     db.commit()

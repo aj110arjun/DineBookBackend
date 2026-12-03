@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.services.table_availability import table_statuses, RESERVATION_DURATION
 from app.db.database import get_db
+from app.services.table_queue import enqueue_restaurant_review
 from app.models.dining import DiningTable, DiningTableType, FloorZone, RestaurantFloor
 from app.core.config import settings
 from app.models.reservation import BLOCKING_RESERVATION_STATUSES, Reservation, ReservationStatus, ReservationTable
@@ -95,6 +96,8 @@ class TableCreate(BaseModel):
     extra_hour_fee: Decimal = Field(default=Decimal("0.00"), ge=0, le=100000, decimal_places=2)
     table_type: DiningTableType = DiningTableType.ROUND
     status: str = Field(default="available", pattern="^(available|reserved|occupied|maintenance)$")
+    # Held back for Flexi Seating (only effective while the restaurant enables Flexi Seating).
+    reserved_for_flexi: bool = False
 
     @field_validator("table_number")
     @classmethod
@@ -116,6 +119,7 @@ class TableUpdate(BaseModel):
     extra_hour_fee: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=2)
     table_type: DiningTableType | None = None
     status: str | None = Field(default=None, pattern="^(available|reserved|occupied|maintenance|inactive)$")
+    reserved_for_flexi: bool | None = None
 
     @model_validator(mode="after")
     def reject_null_required_fields(self):
@@ -174,6 +178,7 @@ def table_data(table: DiningTable) -> dict:
         "extra_hour_fee": float(table.extra_hour_fee or 0),
         "grid_row": table.grid_row,
         "grid_col": table.grid_col,
+        "reserved_for_flexi": bool(table.reserved_for_flexi),
     }
 
 
@@ -406,6 +411,8 @@ def create_table(payload: TableCreate, manager: User = Depends(current_manager),
     table = DiningTable(restaurant_id=restaurant.id, **payload.model_dump())
     db.add(table)
     try:
+        db.flush()
+        enqueue_restaurant_review(db, restaurant.id, "table.created")  # new seats may serve the Table Queue
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -442,6 +449,8 @@ def update_table(
         setattr(table, key, value)
     table.updated_at = datetime.now(timezone.utc)
     try:
+        db.flush()
+        enqueue_restaurant_review(db, restaurant.id, "table.updated")  # capacity may have changed
         db.commit()
     except IntegrityError as exc:
         db.rollback()

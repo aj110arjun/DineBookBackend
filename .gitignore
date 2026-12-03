@@ -68,3 +68,5 @@ tests/*
 !tests/test_booking_engine.py
 !tests/test_cors_preflight.py
 !tests/test_reservation_state.py
+!tests/test_smart_allocation.py
+!tests/test_seating_allocation_unit.py
