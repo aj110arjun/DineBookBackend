@@ -66,4 +66,5 @@ tests/*
 
 !tests/test_promotional_campaigns.py
 !tests/test_booking_engine.py
+!tests/test_cors_preflight.py
 !tests/test_reservation_state.py

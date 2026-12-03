@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.middleware import RequestGuardMiddleware
 from app.routers import (
     admin_auth_router,
@@ -217,19 +217,30 @@ async def security_middleware(request: Request, call_next):
     return response
 
 
+# Request headers the frontend may send cross-origin. Every non-safelisted
+# header the frontend sets must be listed here, or the browser's preflight is
+# answered "400 Disallowed CORS headers" and the real request never leaves it.
+# Idempotency-Key: POST /api/customer/reservations (one key per booking attempt).
+CORS_ALLOW_HEADERS = ["Content-Type", "Authorization", "Last-Event-ID", "Idempotency-Key"]
+
+
+def cors_options(config: Settings) -> dict:
+    """CORSMiddleware options: explicit frontend origins (never "*"), cookies allowed."""
+    return {
+        "allow_origins": [
+            config.frontend_url,
+            *([config.frontend_public_url] if config.frontend_public_url else []),
+        ],
+        "allow_credentials": True,
+        "allow_methods": ["GET", "HEAD", "POST", "PUT", "OPTIONS", "PATCH", "DELETE"],
+        "allow_headers": CORS_ALLOW_HEADERS,
+        "expose_headers": ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-Request-ID"],
+    }
+
+
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.add_middleware(RequestGuardMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        settings.frontend_url,
-        *([settings.frontend_public_url] if settings.frontend_public_url else []),
-    ],
-    allow_credentials=True,
-    allow_methods=["GET", "HEAD", "POST", "PUT", "OPTIONS", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization", "Last-Event-ID"],
-    expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-Request-ID"],
-)
+app.add_middleware(CORSMiddleware, **cors_options(settings))
 
 app.include_router(customer_auth_router)
 app.include_router(password_recovery_router)
