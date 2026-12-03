@@ -53,6 +53,9 @@ security-setting and AI unit tests still run.
 | `test_floors_tables.py` | floor/zone/table CRUD, duplicates, tenant isolation, out-of-service guard, admin/chef views |
 | `test_ai_failure.py` | Ollama down, slow, malformed/oversized responses, context budget, friendly API errors |
 | `test_security_controls.py` | route contract snapshot, CSRF origin guard, CORS, headers, body limit, method allow-list, production settings, manual top-up guard |
+| `test_promotional_campaigns.py` | campaign status/discount maths, validation, admin/manager permissions and tenant isolation, public visibility (active/upcoming/expired, global vs restaurant, suspended), timezone normalisation, booking discount (wallet, Razorpay, full cover, limits, cancellation release, expired/upcoming/foreign codes), quote, concurrent redemption limit |
+| `test_booking_engine.py` | DB exclusion constraint (overlap, back-to-back, overnight, status trigger, unknown status), lapsed-hold release, held/available/reserved floor states, hold status + resume checkout (owner-only, expiry margin), release frees table, turnover buffer, Idempotency-Key replay/reuse/concurrent duplicates, 10-customer races (one table, multi-table no partial holds, different tables no contention, single wallet debit) |
+| `test_reservation_state.py` | lifecycle transition table, manager subset, terminal states, recommendation reasons (no DB) |
 | `test_manager_dashboard_api.py`, `test_frontend_api_contract.py` | existing dashboard contract and frontend path checks |
 
 External services are faked: `fake_razorpay` (conftest) replaces the Razorpay

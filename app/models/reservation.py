@@ -4,8 +4,23 @@ from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, Time
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    FetchedValue,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    Numeric,
+    String,
+    Text,
+    Time,
+    text,
+)
+from sqlalchemy.dialects.postgresql import TSRANGE, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
@@ -49,6 +64,31 @@ class Reservation(Base):
         Index("ix_reservations_restaurant_user_date", "restaurant_id", "user_id", "reservation_date"),
         Index("ix_reservations_user_date", "user_id", "reservation_date"),
         Index("ix_reservations_user_no_show_at", "user_id", "no_show_at"),
+        # Campaign redemption counts (global and per customer) under the campaign row lock.
+        Index(
+            "ix_reservations_campaign_user",
+            "campaign_id",
+            "user_id",
+            postgresql_where=text("campaign_id IS NOT NULL"),
+        ),
+        # Expiry worker and lapsed-hold release scan only open holds.
+        Index(
+            "ix_reservations_open_holds",
+            "hold_expires_at",
+            postgresql_where=text("status = 'PENDING_PAYMENT'"),
+        ),
+        # One booking per customer per client-generated Idempotency-Key.
+        Index(
+            "uq_reservations_user_client_request_key",
+            "user_id",
+            "client_request_key",
+            unique=True,
+            postgresql_where=text("client_request_key IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_PAYMENT','CONFIRMED','SEATED','COMPLETED','CANCELLED','REJECTED','NO_SHOW','EXPIRED')",
+            name="ck_reservations_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -94,11 +134,26 @@ class Reservation(Base):
         UUID(as_uuid=True), ForeignKey("food_order_offers.id", ondelete="SET NULL"), nullable=True
     )
     preorder_offer_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Promotional campaign applied to the reservation fee. ``fee_amount`` is the
+    # amount actually charged (after the discount), so payment verification,
+    # refunds and the restaurant ledger keep using it unchanged;
+    # ``fee_before_discount`` keeps the gross fee for invoices and receipts.
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("promotional_campaigns.id", ondelete="SET NULL"), nullable=True
+    )
+    campaign_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    campaign_title: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    campaign_discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    fee_before_discount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     no_show_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     confirmation_email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Client-generated Idempotency-Key of the booking request (double-submit protection).
+    client_request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )
@@ -115,8 +170,30 @@ class Reservation(Base):
 
 
 class ReservationTable(Base):
+    """A table assigned to a reservation.
+
+    ``booked_during`` and ``blocks_table`` are maintained by database triggers
+    (migration 0061) from the parent reservation: the slot as a local
+    wall-clock ``tsrange`` ``[start, end)`` and whether the booking currently
+    holds the table. The ``ex_reservation_tables_no_overlap`` exclusion
+    constraint then makes two overlapping blocking bookings of one table
+    impossible, even for code paths that skip ``lock_tables``. Application code
+    never writes ``booked_during``; it only clears ``blocks_table`` for lapsed
+    holds (``reservation_booking.release_lapsed_holds``).
+    """
+
     __tablename__ = "reservation_tables"
-    __table_args__ = (Index("ix_reservation_tables_table", "table_id"),)
+    __table_args__ = (
+        Index("ix_reservation_tables_table", "table_id"),
+        Index("ix_reservation_tables_reservation", "reservation_id"),
+        ExcludeConstraint(
+            ("table_id", "="),
+            ("booked_during", "&&"),
+            name="ex_reservation_tables_no_overlap",
+            using="gist",
+            where=text("blocks_table"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     reservation_id: Mapped[uuid.UUID] = mapped_column(
@@ -124,6 +201,10 @@ class ReservationTable(Base):
     )
     table_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("dining_tables.id", ondelete="RESTRICT"), nullable=False
+    )
+    booked_during = mapped_column(TSRANGE, nullable=True, server_default=FetchedValue(), server_onupdate=FetchedValue())
+    blocks_table: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false"), server_onupdate=FetchedValue()
     )
     reservation: Mapped[Reservation] = relationship(back_populates="assignments")
     table: Mapped["DiningTable"] = relationship()

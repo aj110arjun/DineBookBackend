@@ -39,6 +39,9 @@ module = [
     "app.services.razorpay",
     "app.services.reservation_booking",
     "app.services.reservation_expiry",
+    "app.services.promotional_campaigns",
+    "app.schemas.campaigns",
+    "app.models.campaigns",
 ]
 disallow_untyped_defs = true
 check_untyped_defs = true

@@ -26,6 +26,7 @@ PostgreSQL (tested on 18) via SQLAlchemy 2 (sync sessions, psycopg 3).
 | `wallet_accounts`, `wallet_transactions`, `wallet_topups` | customer/staff wallets; unique `razorpay_order_id` on top-ups |
 | `webhook_receipts` | unique provider event id → webhook idempotency |
 | `rate_limit_buckets` | unique `(bucket_key, window_start)` counters |
+| `promotional_campaigns` | time-boxed campaigns; optional reservation-fee discount; see [../campaigns.md](../campaigns.md) |
 
 ## Session handling
 
@@ -36,14 +37,14 @@ PostgreSQL (tested on 18) via SQLAlchemy 2 (sync sessions, psycopg 3).
   `DB_POOL_RECYCLE_SECONDS` (1800), `DB_POOL_TIMEOUT_SECONDS` (30),
   `pool_pre_ping` on. With *W* Uvicorn workers the API can open up to
   *W* × 15 connections — keep that below PostgreSQL's `max_connections`.
-* Lock order (deadlock avoidance): reservation → offers → tables (by id) →
+* Lock order (deadlock avoidance): reservation → offers → campaign → tables (by id) →
   wallet → restaurant (ledger). No network I/O while holding row locks.
 
 ## Migration guidelines
 
 1. One head: `venv/bin/alembic heads` must print a single revision. New files
    use `00NN_short_description.py` and `down_revision` = current head
-   (currently `3389cfbd9f40`).
+   (currently `0061_reservation_overlap_guard`).
 2. Never edit or delete a revision that has run anywhere shared; add a new one.
 3. Write additive, backwards-compatible steps first (new nullable column,
    backfill, then constraint) so old and new code can run during a deploy.
@@ -66,14 +67,22 @@ PostgreSQL (tested on 18) via SQLAlchemy 2 (sync sessions, psycopg 3).
   PostgreSQL rolled the attempt back (transactional DDL). Applied migrations
   are not edited; if downgrades are ever needed, add a corrective revision.
 
+## 0061_reservation_overlap_guard (2026-12-03)
+
+Adds the `ex_reservation_tables_no_overlap` exclusion constraint (+ slot
+triggers), `reservations.client_request_key` with a unique per-customer
+index, `ix_reservations_open_holds`, `ix_reservation_tables_reservation` and
+`ck_reservations_status` (NOT VALID, validated when existing rows allow).
+Details and rollout behaviour: [RESERVATIONS.md](RESERVATIONS.md). Validated
+on a throwaway PostgreSQL 16: upgrade from `0060` with existing data,
+pre-flight refusal on live overlaps (full rollback), `alembic check` clean,
+`downgrade -1` + `upgrade head`.
+
 ## Proposed migrations (not created — need owner approval)
 
 | Proposal | Why | Notes |
 | --- | --- | --- |
-| Exclusion constraint on `reservation_tables` | DB-level double-booking guarantee | Design and rollout in [RESERVATIONS.md](RESERVATIONS.md) |
 | `email_verification_codes.attempts` (int, default 0) | Lock a 6-digit code after ~5 wrong guesses | Additive; code change in verify/reset endpoints |
-| Partial index `ix_reservations_pending_hold` on `(hold_expires_at) WHERE status = 'PENDING_PAYMENT'` | Expiry worker scan every 60 s per worker | Small table today; add when it grows, verify with `EXPLAIN` |
-| Index on `reservation_tables (reservation_id)` | Serializer and refund paths look up assignments by reservation; only `table_id` is indexed | Verify with `EXPLAIN` on production-sized data first |
 
 Existing indexes already cover the other hot paths checked: SSE polling
 (`realtime_events (user_id, id)` and `(restaurant_id, id)`), Razorpay lookups
