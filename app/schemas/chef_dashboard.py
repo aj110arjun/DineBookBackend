@@ -38,6 +38,9 @@ class KitchenTable(BaseModel):
 
 class KitchenOrder(BaseModel):
     id: str
+    # Reservation journey orders carry the booking's DBR; walk-in/spot orders have none.
+    booking_reference: str | None = None
+    order_source: str | None = None  # PREORDER | RESERVATION (during the visit) | SPOT | WALK_IN
     status: str
     service_type: str
     created_at: datetime
@@ -62,6 +65,7 @@ class KitchenQueue(BaseModel):
 
 class KitchenReservation(BaseModel):
     id: str
+    booking_reference: str | None = None  # DBR; None only for bookings made before DBRs existed
     arrival_at: datetime
     number_of_guests: int
     status: str
@@ -109,6 +113,7 @@ class KitchenPerformance(BaseModel):
 class KitchenActivity(BaseModel):
     id: str
     order_id: str
+    booking_reference: str | None = None
     status: str
     description: str
     occurred_at: datetime

@@ -46,7 +46,7 @@ def build_reservation_pass_png(item, restaurant, customer, tables, reservation_c
     draw.line((60, 535, 580, 535), fill="#eee5e1")
     has_preorder = item.fulfillment_type == ReservationFulfillmentType.PREORDER and bool(item.preorder_items)
     rows = [
-        ("Reservation code", reservation_code, True),
+        ("Booking reference", reservation_code, True),
         (
             "Date and time",
             f"{item.reservation_date.strftime('%d %B %Y')} · {item.start_time.strftime('%I:%M %p').lstrip('0')}",

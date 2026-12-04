@@ -1,16 +1,19 @@
 """Bounded kitchen projections and SQL aggregates for an authorized restaurant."""
 
+import uuid
 from datetime import datetime, time, timedelta, timezone
 
 from sqlalchemy import case, func, or_
 
 from app.models.dining import DiningTable, RestaurantFloor
-from app.models.orders import ACTIVE_ORDER_STATUSES, FoodOrder, OrderStatus
+from app.models.orders import ACTIVE_ORDER_STATUSES, FoodOrder, OrderSource, OrderStatus
 from app.models.reservation import ReservationFulfillmentType
 from app.models.realtime import RealtimeEvent
 from app.models.reservation import Reservation, ReservationStatus, ReservationTable
 from app.routers.commerce.orders import CHEF_TRANSITIONS
 from app.schemas.chef_dashboard import ChefDashboardResponse, KitchenOrderFilter
+from app.services.booking_reference import booking_references
+from app.services.reservation_booking import preorder_order_key
 from app.services.table_availability import RESTAURANT_TIMEZONE
 
 ACTIVE = tuple(status.value for status in ACTIVE_ORDER_STATUSES)
@@ -45,6 +48,23 @@ def kitchen_items(items):
         }
         for item in (items or [])
     ]
+
+
+def _order_source(order) -> str:
+    """Same classification as the order API (pre-order / during the visit / spot / walk-in)."""
+    if order.reservation_id:
+        if order.idempotency_key == preorder_order_key(order.reservation_id):
+            return OrderSource.PREORDER.value
+        return OrderSource.RESERVATION.value
+    return OrderSource.SPOT.value if order.table_id else OrderSource.WALK_IN.value
+
+
+def _event_reference(resource_id, order_reservations, references) -> str | None:
+    try:
+        reservation_id = order_reservations.get(uuid.UUID(str(resource_id)))
+    except (TypeError, ValueError):
+        return None
+    return references.get(reservation_id) if reservation_id else None
 
 
 def table_maps(db, rid, orders, visits):
@@ -201,12 +221,17 @@ def dashboard(db, restaurant, params, *, now=None):
         .all()
     )
     by_visit, by_table = table_maps(db, rid, orders, visits)
+    references = booking_references(
+        db, {order.reservation_id for order, _rank in order_rows} | {row.id for row in visits}
+    )
     active = []
     for order, rank in order_rows:
         items = kitchen_items(order.items)
         active.append(
             {
                 "id": str(order.id),
+                "booking_reference": references.get(order.reservation_id) if order.reservation_id else None,
+                "order_source": _order_source(order),
                 "status": order.status,
                 "service_type": order.service_type,
                 "created_at": aware(order.created_at),
@@ -246,6 +271,23 @@ def dashboard(db, restaurant, params, *, now=None):
         OrderStatus.CANCELLED: "Order cancelled",
         OrderStatus.REJECTED: "Order rejected",
     }
+    # Activity on a reservation journey's orders is labelled with its DBR.
+    event_order_ids = set()
+    for event in events:
+        try:
+            event_order_ids.add(uuid.UUID(str(event.resource_id)))
+        except (TypeError, ValueError):
+            continue
+    event_reservations = (
+        dict(
+            db.query(FoodOrder.id, FoodOrder.reservation_id)
+            .filter(FoodOrder.id.in_(event_order_ids), FoodOrder.restaurant_id == rid)
+            .all()
+        )
+        if event_order_ids
+        else {}
+    )
+    event_references = booking_references(db, event_reservations.values())
     activity = []
     for event in events:
         data = event.data or {}
@@ -259,6 +301,7 @@ def dashboard(db, restaurant, params, *, now=None):
             {
                 "id": str(event.event_id),
                 "order_id": event.resource_id,
+                "booking_reference": _event_reference(event.resource_id, event_reservations, event_references),
                 "status": status,
                 "description": descriptions[status]
                 if "previous_status" in data
@@ -293,6 +336,7 @@ def dashboard(db, restaurant, params, *, now=None):
         upcoming_reservations=[
             {
                 "id": str(row.id),
+                "booking_reference": references.get(row.id),
                 "arrival_at": datetime.combine(row.reservation_date, row.start_time, RESTAURANT_TIMEZONE),
                 "number_of_guests": row.number_of_guests,
                 "status": row.status,

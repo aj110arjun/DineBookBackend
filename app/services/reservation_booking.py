@@ -77,7 +77,10 @@ def _aware(value: datetime | None) -> datetime | None:
 
 
 def reservation_code(item: Reservation) -> str:
-    return f"RES-{item.id.hex[:8].upper()}"
+    """Customer-facing reference: the DBR (legacy ``RES-…`` only for pre-DBR reservations)."""
+    from app.services.booking_reference import customer_reference
+
+    return customer_reference(item)
 
 
 def preorder_order_key(reservation_id: uuid.UUID) -> uuid.UUID:
@@ -236,6 +239,7 @@ def record_reservation_event(
     ``table_queue.on_reservation_status_change`` — the capacity outbox event
     (when tables are released) and the linked Table Queue entry's status.
     """
+    from app.services.booking_reference import sync_booking_session
     from app.services.table_queue import on_reservation_status_change
 
     status_value = str(getattr(item.status, "value", item.status))
@@ -256,6 +260,8 @@ def record_reservation_event(
             },
         )
     )
+    # DineBook Booking Reference: issued with the reservation, status kept in step.
+    sync_booking_session(db, item, created=previous_value is None)
     on_reservation_status_change(db, item, previous_status, actor, reason)
     data = {
         "status": item.status,

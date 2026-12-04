@@ -16,6 +16,7 @@ from app.models.payment_values import PaymentMethod, PaymentStatus
 from app.models.reservation import Reservation, ReservationFulfillmentType, ReservationStatus, ReservationTable
 from app.models.restaurant import Restaurant
 from app.models.user import User
+from app.services.booking_reference import customer_reference
 from app.services.reservation_invoice_pdf import build_reservation_invoice_pdf
 from app.services.reservation_pass import build_reservation_pass_png
 
@@ -116,7 +117,7 @@ def send_reservation_confirmation(db: Session, reservation_id: uuid.UUID) -> boo
     table_ids = [assignment.table_id for assignment in assignments]
     tables = db.query(DiningTable).filter(DiningTable.id.in_(table_ids)).all() if table_ids else []
     has_preorder, preorder_amount, preorder_discount, preorder_subtotal, paid, due, summary_rows = _invoice_totals(item)
-    reservation_code = f"RES-{item.id.hex[:8].upper()}"
+    reservation_code = customer_reference(item)  # the DBR (legacy RES-… only for pre-DBR bookings)
     summary_rows = [(label, restaurant.name if label == "Restaurant" else value) for label, value in summary_rows]
     invoice = build_reservation_invoice_pdf(
         item,
@@ -163,7 +164,7 @@ def send_reservation_confirmation(db: Session, reservation_id: uuid.UUID) -> boo
             detail=detail,
             plain_text=plain,
             error_detail="Reservation confirmation email could not be sent.",
-            highlight_label="Reservation code",
+            highlight_label="Booking reference",
             highlight_value=reservation_code,
             summary_rows=summary_rows,
             attachments=[

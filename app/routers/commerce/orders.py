@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
-from sqlalchemy import String, cast, func, or_
+from sqlalchemy import String, cast, false, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import get_db
@@ -14,6 +14,8 @@ from app.core.config import settings
 from app.models.dining import DiningTable
 from app.models.menu import Category, Food, FoodVariant
 from app.models.orders import FoodOrder, OrderServiceType, OrderSource, OrderStatus
+from app.models.booking import BookingSession
+from app.services.booking_reference import normalize_reference, order_code, session_for_reservation
 from app.models.offers import (
     FoodOrderOffer,
     OfferApplicationMode,
@@ -457,6 +459,11 @@ def can_customer_cancel_order(order: FoodOrder) -> bool:
     )
 
 
+def order_number(order: FoodOrder) -> str:
+    """Customer-facing order number (independent of any booking reference)."""
+    return f"ORD-{order.id.hex[:8].upper()}"
+
+
 def serialize(order: FoodOrder, db: Session) -> dict:
     restaurant = db.query(Restaurant).filter(Restaurant.id == order.restaurant_id).first()
     customer = db.query(User).filter(User.id == order.customer_id).first() if order.customer_id else None
@@ -480,9 +487,14 @@ def serialize(order: FoodOrder, db: Session) -> dict:
         if order.reservation_id
         else False
     )
+    booking = session_for_reservation(db, order.reservation_id) if order.reservation_id else None
     return {
         "id": str(order.id),
+        "order_number": order_number(order),
         "reservation_id": str(order.reservation_id) if order.reservation_id else None,
+        # DineBook Booking Reference of the reservation journey; None for walk-in/spot orders
+        # and for reservations made before DBRs existed.
+        "booking_reference": booking.public_reference if booking else None,
         "is_preorder": is_preorder,
         "can_customer_cancel": can_customer_cancel_order(order),
         "order_source": (
@@ -718,7 +730,7 @@ def create_reserved_order(
                 db,
                 restaurant.id,
                 total,
-                f"Food order ORD-{order.id.hex[:8].upper()} · DineBook wallet",
+                f"Food order · {order_code(order)} · DineBook wallet",
                 f"customer-payment:order:{order.id}",
             )
         db.commit()
@@ -1071,6 +1083,7 @@ def paginated_orders(query, params: OrderListParams, db: Session) -> dict:
         key = str(day)
         calendar_counts[key] = calendar_counts.get(key, 0) + count
         calendar_statuses.setdefault(key, []).append(status)
+    booking_reference = normalize_reference(params.search)
     if params.search.strip():
         needle = f"%{params.search.strip()}%"
         table_match = (
@@ -1083,6 +1096,14 @@ def paginated_orders(query, params: OrderListParams, db: Session) -> dict:
             .outerjoin(User, User.id == FoodOrder.customer_id)
             .filter(
                 or_(
+                    # A DBR matches the journey's orders; a 12-letter word still searches as text.
+                    FoodOrder.reservation_id.in_(
+                        db.query(BookingSession.reservation_id).filter(
+                            BookingSession.public_reference == booking_reference
+                        )
+                    )
+                    if booking_reference
+                    else false(),
                     cast(FoodOrder.id, String).ilike(needle),
                     Restaurant.name.ilike(needle),
                     User.name.ilike(needle),
@@ -1174,7 +1195,7 @@ def cancel_customer_order(
                 db,
                 row.restaurant_id,
                 Decimal(row.total),
-                f"Customer wallet refund · ORD-{row.id.hex[:8].upper()}",
+                f"Customer wallet refund · {order_code(row)}",
                 f"customer-refund:order:{row.id}",
             )
         row.payment_status = PaymentStatus.REFUNDED
@@ -1250,7 +1271,7 @@ def update_status(
             db,
             row.restaurant_id,
             Decimal(row.total),
-            f"Desk refund · ORD-{row.id.hex[:8].upper()}",
+            f"Desk refund · {order_code(row)}",
             f"customer-refund:order:{row.id}",
             debit_gross=False,
         )
@@ -1284,7 +1305,7 @@ def update_status(
                     db,
                     row.restaurant_id,
                     Decimal(row.total),
-                    f"Customer wallet refund · preorder ORD-{row.id.hex[:8].upper()}",
+                    f"Customer wallet refund · pre-order · {order_code(row)}",
                     f"customer-refund:order:{row.id}",
                 )
             if reservation is not None:
@@ -1310,7 +1331,7 @@ def update_status(
                     db,
                     row.restaurant_id,
                     Decimal(row.total),
-                    f"Customer wallet refund · ORD-{row.id.hex[:8].upper()}",
+                    f"Customer wallet refund · {order_code(row)}",
                     f"customer-refund:order:{row.id}",
                 )
     row.status = next_status
@@ -1587,7 +1608,7 @@ def manager_mark_order_paid(
         db,
         row.restaurant_id,
         Decimal(row.total),
-        f"Food order ORD-{row.id.hex[:8].upper()} · Desk",
+        f"Food order · {order_code(row)} · Desk",
         f"customer-payment:order:{row.id}",
         credit_gross=False,
         occurred_at=row.paid_at,

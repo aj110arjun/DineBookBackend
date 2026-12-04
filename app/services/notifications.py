@@ -20,6 +20,7 @@ from app.services.customer_settings import customer_notification_allowed
 from app.services.manager_settings import manager_notification_allowed
 from app.services.chef_settings import chef_notification_allowed
 from app.services.admin_settings import admin_notification_allowed
+from app.services.booking_reference import customer_reference, order_code
 
 ALLOWED_CATEGORIES = frozenset(category.value for category in NotificationCategory)
 MANDATORY_TYPES = frozenset(
@@ -239,7 +240,10 @@ def notify_order_status(db: Session, order, previous_status: str | None = None) 
     restaurant = db.query(Restaurant).filter_by(id=order.restaurant_id).first()
     customer = db.query(User).filter_by(id=order.customer_id).first()
     status = status_value(order.status)
-    code = f"ORD-{order.id.hex[:8].upper()}"
+    # Orders in a reservation journey are named by its DBR; walk-ins keep ORD-….
+    code = order_code(order, db)
+    if code.startswith("booking "):
+        code = f"for {code}"
     title, customer_message, staff_message = _status_text(ORDER_STATUS_TEXT, status, "Order")
     if customer:
         create_notification(
@@ -276,7 +280,7 @@ def notify_order_status(db: Session, order, previous_status: str | None = None) 
 
 def notify_reservation_status(db: Session, reservation) -> None:
     status = status_value(reservation.status)
-    code = f"RES-{reservation.id.hex[:8].upper()}"
+    code = customer_reference(reservation, db)
     title, customer_message, staff_message = _status_text(RESERVATION_STATUS_TEXT, status, "Reservation")
     customer = db.query(User).filter_by(id=reservation.user_id).first()
     if customer:
