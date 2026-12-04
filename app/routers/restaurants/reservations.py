@@ -53,9 +53,11 @@ from app.services.reservation_booking import (  # noqa: F401 - re-exported for e
     cancel_reservation_record,
     confirm_desk_payment,
     expire_hold,
+    preorder_order_key,
     hold_expired,
     lock_tables,
     record_reservation_event,
+    reservation_code,
     refund_wallet_reservation,
     release_lapsed_holds,
     tables_still_free,
@@ -79,6 +81,8 @@ from app.services.table_recommendation import (
 from app.services.reservation_pricing import reservation_fee_quote
 from app.services.promotional_campaigns import apply_campaign_to_fee, resolve_booking_campaign
 from app.models.seating import AllocationType
+from app.models.booking import BookingSession
+from app.services.booking_reference import booking_references, normalize_reference, reference_exists
 from app.services.seating_allocation import (
     FLEXI_HELD_STATUS,
     FULLY_BOOKED_MESSAGE,
@@ -273,6 +277,9 @@ def reservations_data(
         )
         for item in items
     ]
+    references = booking_references(db, (item.id for item in items))
+    for item, payload in zip(items, payloads):
+        payload["booking_reference"] = references.get(item.id)
     if audience == "customer":
         for payload in payloads:
             if payload["seating_status"] == "PENDING_ASSIGNMENT":
@@ -452,6 +459,10 @@ def _reservation_payload(
         "food_orders": [
             {
                 "id": str(order.id),
+                # Orders in a reservation journey are told apart by type, not by a code:
+                # the reservation's booking reference (DBR) identifies them all.
+                "is_preorder": order.idempotency_key == preorder_order_key(item.id),
+                "order_source": "PREORDER" if order.idempotency_key == preorder_order_key(item.id) else "RESERVATION",
                 "status": order.status,
                 "status_reason": order.status_reason,
                 "payment_status": order.payment_status,
@@ -1356,7 +1367,7 @@ def create_reservation(
                 db,
                 restaurant.id,
                 fee_amount,
-                f"Reservation RES-{item.id.hex[:8].upper()} · DineBook wallet",
+                f"Reservation {reservation_code(item)} · DineBook wallet",
                 f"customer-payment:reservation:{item.id}:fee",
             )
         if preorder_method == PaymentMethod.WALLET:
@@ -1364,7 +1375,7 @@ def create_reservation(
                 db,
                 restaurant.id,
                 preorder_total,
-                f"Preorder RES-{item.id.hex[:8].upper()} · DineBook wallet",
+                f"Preorder {reservation_code(item)} · DineBook wallet",
                 f"customer-payment:reservation:{item.id}:preorder",
             )
         db.commit()  # releases the table, offer and wallet locks before any provider call
@@ -1821,14 +1832,24 @@ def manager_calendar_activities(
 
     restaurant = restaurant_for_staff(manager, db)
     search_value = search.strip()
-    normalized_id = reservation_code_prefix(search_value)
-    is_reservation_id_lookup = normalized_id is not None
+    booking_reference = normalize_reference(search_value)
+    if not reference_exists(db, booking_reference, restaurant_id=restaurant.id):
+        booking_reference = None  # e.g. a 12-letter name, or another restaurant's booking
+    normalized_id = None if booking_reference else reservation_code_prefix(search_value)
+    is_reservation_id_lookup = normalized_id is not None or booking_reference is not None
     normalized_order_id = order_code_prefix(search_value)
     is_order_id_lookup = normalized_order_id is not None
 
     reservation_query = db.query(Reservation).filter(Reservation.restaurant_id == restaurant.id)
     if not (is_reservation_id_lookup or is_order_id_lookup):
         reservation_query = reservation_query.filter(Reservation.reservation_date == day)
+    elif booking_reference is not None:
+        # DineBook Booking Reference (DBR): scoped to this restaurant like every lookup.
+        reservation_query = reservation_query.filter(
+            Reservation.id.in_(
+                db.query(BookingSession.reservation_id).filter(BookingSession.public_reference == booking_reference)
+            )
+        )
     elif is_reservation_id_lookup:
         reservation_query = reservation_query.filter(
             func.replace(cast(Reservation.id, String), "-", "").ilike(f"{normalized_id}%")
@@ -2226,7 +2247,7 @@ def manager_confirm_preorder_payment(
         db,
         item.restaurant_id,
         Decimal(item.preorder_total or 0),
-        f"Preorder RES-{item.id.hex[:8].upper()} · Desk",
+        f"Preorder {reservation_code(item)} · Desk",
         f"customer-payment:reservation:{item.id}:preorder",
         credit_gross=False,
     )

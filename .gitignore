@@ -70,4 +70,5 @@ tests/*
 !tests/test_reservation_state.py
 !tests/test_smart_allocation.py
 !tests/test_notification_wording.py
+!tests/test_booking_reference.py
 !tests/test_seating_allocation_unit.py

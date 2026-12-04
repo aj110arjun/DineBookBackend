@@ -23,6 +23,7 @@ from app.models.reservation import (
 from app.models.revenue import PlatformCommission
 from app.models.reviews import Review, ReviewStatus
 from app.schemas.manager_dashboard import DashboardQuery, DashboardResponse
+from app.services.booking_reference import booking_references
 from app.services.commission import money
 from app.services.table_availability import RESTAURANT_TIMEZONE
 
@@ -523,6 +524,7 @@ def _live(db, rid, now):
         .limit(5)
         .all()
     )
+    references = booking_references(db, (r.id for r in upcoming))
     return {
         "as_of": now,
         "tables": {
@@ -537,6 +539,7 @@ def _live(db, rid, now):
         "upcoming_reservations": [
             {
                 "id": str(r.id),
+                "booking_reference": references.get(r.id),
                 "date": r.reservation_date,
                 "time": r.start_time.strftime("%H:%M"),
                 "guests": r.number_of_guests,

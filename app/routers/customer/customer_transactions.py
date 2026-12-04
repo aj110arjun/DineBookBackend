@@ -22,6 +22,7 @@ from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.models.wallet import WalletTopUp, WalletTransaction
 from app.routers.auth.customer_auth import current_customer
+from app.services.booking_reference import reference_for_reservation
 
 router = APIRouter(prefix="/api/customer", tags=["customer transactions"])
 
@@ -217,6 +218,7 @@ def customer_transaction_details(
             "provider_reference": item.razorpay_payment_id,
             "provider_order_reference": item.razorpay_order_id,
             "related_id": str(item.id),
+            "booking_reference": reference_for_reservation(db, item.id),
             "restaurant_name": restaurant.name if restaurant else "DineBook",
             "restaurant_location": ", ".join(part for part in (restaurant.city, restaurant.state) if part)
             if restaurant
@@ -255,6 +257,8 @@ def customer_transaction_details(
             "related_id": str(item.reservation_id) if item.reservation_id else str(item.id),
             "order_id": str(item.id),
             "reservation_id": str(item.reservation_id) if item.reservation_id else None,
+            # One reference for the whole reservation journey; None for walk-in/spot orders.
+            "booking_reference": reference_for_reservation(db, getattr(item, "reservation_id", None)),
             "restaurant_name": restaurant.name if restaurant else "DineBook",
             "restaurant_location": ", ".join(part for part in (restaurant.city, restaurant.state) if part)
             if restaurant
@@ -326,6 +330,7 @@ def customer_transaction_details(
             "provider_reference": topup.razorpay_payment_id if topup else item.reference,
             "provider_order_reference": topup.razorpay_order_id if topup else None,
             "related_id": str(item.reservation_id) if item.reservation_id else None,
+            "booking_reference": reference_for_reservation(db, getattr(item, "reservation_id", None)),
             "customer_name": customer.name,
             "customer_email": customer.email,
             "restaurant_name": "DineBook",

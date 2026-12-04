@@ -105,6 +105,12 @@ from app.routers.admin.admin_campaigns import router as admin_campaigns_router
 from app.services.ollama_service import ollama_service
 from app.services.reservation_expiry import run_expiry_loop
 from app.services.table_queue_worker import run_table_queue_loop
+from app.routers.restaurants.bookings import (
+    admin_router as admin_bookings_router,
+    chef_router as chef_bookings_router,
+    customer_router as customer_bookings_router,
+    manager_router as manager_bookings_router,
+)
 from app.routers.restaurants.table_queue import (
     customer_router as customer_table_queue_router,
     manager_router as manager_table_queue_router,
@@ -293,6 +299,10 @@ app.include_router(manager_revenue_router)
 app.include_router(chef_revenue_router)
 app.include_router(manager_reservations_router)
 app.include_router(customer_table_queue_router)
+app.include_router(customer_bookings_router)
+app.include_router(manager_bookings_router)
+app.include_router(chef_bookings_router)
+app.include_router(admin_bookings_router)
 app.include_router(manager_table_queue_router)
 app.include_router(manager_seating_policy_router)
 app.include_router(manager_calendar_router)

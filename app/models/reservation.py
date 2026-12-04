@@ -5,6 +5,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    UniqueConstraint,
     Boolean,
     CheckConstraint,
     Date,
@@ -97,6 +98,8 @@ class Reservation(Base):
             unique=True,
             postgresql_where=text("queue_entry_id IS NOT NULL"),
         ),
+        # Target of booking_sessions' composite owner foreign key (DBR integrity).
+        UniqueConstraint("id", "user_id", "restaurant_id", name="uq_reservations_id_owner"),
         # Flexi capacity checks scan overlapping Flexi Seating bookings of one restaurant and date.
         Index(
             "ix_reservations_flexi_day",

@@ -153,6 +153,7 @@ class LiveTable(BaseModel):
 
 class UpcomingReservation(BaseModel):
     id: str
+    booking_reference: str | None = None  # DBR; None only for bookings made before DBRs existed
     date: date
     time: str
     guests: int
