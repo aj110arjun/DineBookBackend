@@ -153,18 +153,102 @@ def create_notification(
     return item
 
 
+def status_value(status) -> str:
+    """The raw value of a status: ``OrderStatus.ACCEPTED`` -> ``"ACCEPTED"``.
+
+    ``str()`` of a str-Enum member is ``"OrderStatus.ACCEPTED"`` on Python 3.11+,
+    which used to leak into notifications as "orderstatus.accepted".
+    """
+    return str(getattr(status, "value", status))
+
+
+# Customer- and staff-readable wording for order notifications.
+ORDER_STATUS_TEXT = {
+    "PLACED": ("Order placed", "Your order {code} has been placed.", "New order {code} was placed."),
+    "ACCEPTED": (
+        "Order accepted",
+        "The restaurant accepted your order {code}.",
+        "Order {code} was accepted.",
+    ),
+    "PREPARING": (
+        "Order being prepared",
+        "Your order {code} is being prepared.",
+        "Order {code} is being prepared.",
+    ),
+    "READY": ("Order ready", "Your order {code} is ready.", "Order {code} is ready to serve."),
+    "SERVED": ("Order served", "Your order {code} has been served. Enjoy!", "Order {code} was served."),
+    "COMPLETED": ("Order completed", "Your order {code} is complete.", "Order {code} is complete."),
+    "CANCELLED": ("Order cancelled", "Your order {code} was cancelled.", "Order {code} was cancelled."),
+    "REJECTED": (
+        "Order declined",
+        "The restaurant could not accept your order {code}.",
+        "Order {code} was declined.",
+    ),
+}
+
+# Customer- and staff-readable wording for reservation notifications.
+RESERVATION_STATUS_TEXT = {
+    "PENDING_PAYMENT": (
+        "Reservation awaiting payment",
+        "Your table is held for {code}. Complete the payment to confirm it.",
+        "Reservation {code} is awaiting payment.",
+    ),
+    "CONFIRMED": ("Reservation confirmed", "Your reservation {code} is confirmed.", "Reservation {code} is confirmed."),
+    "SEATED": ("You're seated", "Welcome! You are checked in for reservation {code}.", "Guests for {code} are seated."),
+    "COMPLETED": (
+        "Reservation completed",
+        "Thanks for dining with us. Reservation {code} is complete.",
+        "Reservation {code} is complete.",
+    ),
+    "CANCELLED": (
+        "Reservation cancelled",
+        "Your reservation {code} was cancelled.",
+        "Reservation {code} was cancelled.",
+    ),
+    "REJECTED": (
+        "Reservation declined",
+        "The restaurant could not accept reservation {code}.",
+        "Reservation {code} was declined.",
+    ),
+    "NO_SHOW": (
+        "Reservation marked as no-show",
+        "Reservation {code} was marked as a no-show.",
+        "Reservation {code} was marked as a no-show.",
+    ),
+    "EXPIRED": (
+        "Reservation hold expired",
+        "The table hold for {code} expired because payment was not completed.",
+        "The hold for reservation {code} expired.",
+    ),
+}
+
+
+def _status_text(table: dict, status: str, noun: str) -> tuple[str, str, str]:
+    """(title, customer message, staff message) with a readable fallback for unknown statuses."""
+    if status in table:
+        return table[status]
+    readable = status.replace("_", " ").lower()
+    return (
+        f"{noun} {readable}",
+        f"Your {noun.lower()} {{code}} is now {readable}.",
+        f"{noun} {{code}} is now {readable}.",
+    )
+
+
 def notify_order_status(db: Session, order, previous_status: str | None = None) -> None:
     restaurant = db.query(Restaurant).filter_by(id=order.restaurant_id).first()
     customer = db.query(User).filter_by(id=order.customer_id).first()
+    status = status_value(order.status)
+    code = f"ORD-{order.id.hex[:8].upper()}"
+    title, customer_message, staff_message = _status_text(ORDER_STATUS_TEXT, status, "Order")
     if customer:
-        status = str(order.status)
         create_notification(
             db,
             customer,
             notification_type=f"order.{status.lower()}",
             category=NotificationCategory.ORDER,
-            title=f"Order {status.lower().replace('_', ' ')}",
-            message=f"Your order status is now {status.lower().replace('_', ' ')}.",
+            title=title,
+            message=customer_message.format(code=code),
             restaurant_id=order.restaurant_id,
             entity_type="order",
             entity_id=order.id,
@@ -178,22 +262,22 @@ def notify_order_status(db: Session, order, previous_status: str | None = None) 
             create_notification(
                 db,
                 recipient,
-                notification_type=f"order.{str(order.status).lower()}",
+                notification_type=f"order.{status.lower()}",
                 category=NotificationCategory.ORDER,
-                title="Order status updated",
-                message=f"An order is now {str(order.status).lower().replace('_', ' ')}.",
+                title=title,
+                message=staff_message.format(code=code),
                 restaurant_id=order.restaurant_id,
                 entity_type="order",
                 entity_id=order.id,
                 action_url="/chef/orders" if recipient.role == UserRole.CHEF else "/manager/orders",
-                dedupe_key=f"order:{order.id}:{order.status}:staff:{recipient.id}",
+                dedupe_key=f"order:{order.id}:{status}:staff:{recipient.id}",
             )
 
 
 def notify_reservation_status(db: Session, reservation) -> None:
-    # ``status`` may be a ``ReservationStatus`` member: str() of a str-Enum member is
-    # "ReservationStatus.CONFIRMED" on Python 3.11+, so read its value.
-    status = str(getattr(reservation.status, "value", reservation.status))
+    status = status_value(reservation.status)
+    code = f"RES-{reservation.id.hex[:8].upper()}"
+    title, customer_message, staff_message = _status_text(RESERVATION_STATUS_TEXT, status, "Reservation")
     customer = db.query(User).filter_by(id=reservation.user_id).first()
     if customer:
         create_notification(
@@ -201,8 +285,8 @@ def notify_reservation_status(db: Session, reservation) -> None:
             customer,
             notification_type=f"reservation.{status.lower()}",
             category=NotificationCategory.RESERVATION,
-            title=f"Reservation {status.lower().replace('_', ' ')}",
-            message=f"Your reservation status is now {status.lower().replace('_', ' ')}.",
+            title=title,
+            message=customer_message.format(code=code),
             restaurant_id=reservation.restaurant_id,
             entity_type="reservation",
             entity_id=reservation.id,
@@ -217,8 +301,8 @@ def notify_reservation_status(db: Session, reservation) -> None:
             manager,
             notification_type=f"reservation.{status.lower()}",
             category=NotificationCategory.RESERVATION,
-            title=f"Reservation {status.lower().replace('_', ' ')}",
-            message="A restaurant reservation was updated.",
+            title=title,
+            message=staff_message.format(code=code),
             restaurant_id=reservation.restaurant_id,
             entity_type="reservation",
             entity_id=reservation.id,
