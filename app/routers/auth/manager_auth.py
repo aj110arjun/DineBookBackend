@@ -1,3 +1,5 @@
+"""Manager email verification, registration, sign-in, session, location, password change and sign-out."""
+
 import logging
 import secrets
 import os
@@ -57,6 +59,8 @@ router = APIRouter(
 
 
 class ManagerEmailRequest(BaseModel):
+    """Request body carrying a manager's email address."""
+
     email: EmailStr
 
     @field_validator("email")
@@ -66,10 +70,14 @@ class ManagerEmailRequest(BaseModel):
 
 
 class ManagerEmailCodeRequest(ManagerEmailRequest):
+    """Request body carrying a manager's email address and verification code."""
+
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
 class ManagerEmailVerificationResponse(BaseModel):
+    """Response returned after a manager confirms their email address."""
+
     message: str
     email: EmailStr
     verification_token: str
@@ -77,16 +85,21 @@ class ManagerEmailVerificationResponse(BaseModel):
 
 
 class ManagerLoginRequest(BaseModel):
+    """Request body for manager sign-in."""
+
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
 
 class RestaurantCoordinatesRequest(BaseModel):
+    """Request body for updating a restaurant's map coordinates."""
+
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
 
 
 def send_manager_verification_email(email: str, code: str) -> None:
+    """Email a prospective manager their confirmation code."""
     send_branded_email(
         to=email,
         subject="Your DineBook confirmation code",
@@ -101,6 +114,7 @@ def send_manager_verification_email(email: str, code: str) -> None:
 
 
 def issue_manager_verification_code(db: Session, email: str) -> None:
+    """Create and store a new hashed six-digit verification code for a manager email and return the plain code."""
     code = f"{secrets.randbelow(1_000_000):06d}"
     record = db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).with_for_update().first()
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=2)
@@ -116,6 +130,7 @@ def issue_manager_verification_code(db: Session, email: str) -> None:
 
 @router.post("/send-verification")
 def send_manager_verification(payload: ManagerEmailRequest, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Send a confirmation code to a prospective manager's email address."""
     email = str(payload.email).strip().lower()
     if db.query(User.id).filter(User.email == email).first():
         raise HTTPException(
@@ -132,6 +147,7 @@ def send_manager_verification(payload: ManagerEmailRequest, db: Session = Depend
 
 @router.post("/verify-email", response_model=ManagerEmailVerificationResponse)
 def verify_manager_email(payload: ManagerEmailCodeRequest, db: Session = Depends(get_db)) -> dict:
+    """Confirm a manager email address and return a short-lived registration token."""
     email = str(payload.email).strip().lower()
     code = payload.code
     verification = (
@@ -187,6 +203,7 @@ def update_manager_restaurant_location(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Update the coordinates of the manager's restaurant."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     if restaurant is None:
         raise HTTPException(status_code=404, detail="No restaurant is linked to this account.")
@@ -249,6 +266,7 @@ async def register_manager(
     interior_media: UploadFile | None = File(None),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Submit a manager registration with restaurant details and documents for admin approval."""
     name = name.strip()
     email = str(email).strip().lower()
 
@@ -672,6 +690,7 @@ def login_manager(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict:
+    """Sign in an approved manager and set the session cookie."""
     email = str(payload.email).strip().lower()
     password = payload.password
 
@@ -746,6 +765,7 @@ def get_current_manager(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return the signed-in manager with their restaurant summary."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     hours = []
     if restaurant is not None:
@@ -787,11 +807,13 @@ def change_manager_password(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
+    """Change the manager's password and refresh the session cookie."""
     return change_password(payload, response, manager, db)
 
 
 @router.post("/logout")
 def logout_manager(response: Response) -> dict[str, str]:
+    """Sign out the manager by clearing the session cookie."""
     response.delete_cookie(
         key=ACCESS_COOKIE,
         path="/",

@@ -1,3 +1,5 @@
+"""Wallet balances, ledger entries, Razorpay top-ups and manager-to-chef transfers."""
+
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -12,12 +14,16 @@ from app.models.payment_values import PaymentStatus
 
 
 class WalletTransactionType(str, Enum):
+    """Type of a wallet ledger entry."""
+
     CREDIT = "CREDIT"
     DEBIT = "DEBIT"
     REFUND = "REFUND"
 
 
 class WalletAccount(Base):
+    """The current wallet balance of one user."""
+
     __tablename__ = "wallet_accounts"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -33,6 +39,8 @@ class WalletAccount(Base):
 
 
 class WalletTransaction(Base):
+    """One credit or debit in a user's wallet ledger."""
+
     __tablename__ = "wallet_transactions"
     __table_args__ = (
         Index("ix_wallet_transactions_user_created", "user_id", "created_at"),
@@ -56,6 +64,8 @@ class WalletTransaction(Base):
 
 
 class WalletTopUp(Base):
+    """A Razorpay top-up of a wallet and its payment state."""
+
     __tablename__ = "wallet_topups"
     __table_args__ = (Index("ix_wallet_topups_user_created", "user_id", "created_at"),)
 
@@ -74,6 +84,8 @@ class WalletTopUp(Base):
 
 
 class WalletTransfer(Base):
+    """A manager's transfer to a chef's wallet, deduplicated by idempotency key."""
+
     __tablename__ = "wallet_transfers"
 
     idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)

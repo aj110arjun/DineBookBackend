@@ -78,6 +78,7 @@ def current_customer(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> User:
+    """Return the signed-in, active customer for the request or raise 401/403."""
     session = authenticate(token, db, UserRole.CUSTOMER)
     if session is None:
         raise HTTPException(status_code=401, detail="Please sign in to continue.")
@@ -93,6 +94,7 @@ def current_manager(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> User:
+    """Return the signed-in, active manager for the request or raise 401/403."""
     session = authenticate(token, db, UserRole.MANAGER)
     if session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in as a manager to continue.")
@@ -109,6 +111,7 @@ def current_chef(
     db: Session = Depends(get_db),
     request: Request = None,  # type: ignore[assignment]  # optional when called directly (SSE auth)
 ) -> User:
+    """Return the signed-in, active chef for the request or raise 401/403."""
     session = authenticate(token, db, UserRole.CHEF)
     if session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in as a chef to continue.")
@@ -124,6 +127,7 @@ def require_admin(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> User:
+    """Return the signed-in platform administrator for the request or raise 401/403."""
     session = authenticate(token, db)
     if session is None:
         raise HTTPException(status_code=401, detail="Please sign in as an admin to continue.")

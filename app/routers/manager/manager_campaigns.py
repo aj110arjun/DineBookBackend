@@ -27,6 +27,7 @@ def list_campaigns(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> dict:
+    """List the manager's campaigns."""
     return campaigns.list_managed_campaigns(
         db,
         campaigns.manager_scope(db, manager),
@@ -43,6 +44,7 @@ def list_campaigns(
 def create_campaign(
     payload: CampaignCreate, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Create a campaign for the manager's restaurant."""
     return campaigns.create_campaign(db, campaigns.manager_scope(db, manager), payload)
 
 
@@ -50,6 +52,7 @@ def create_campaign(
 def get_campaign(
     campaign_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one of the manager's campaigns."""
     return campaigns.managed_campaign(db, campaigns.manager_scope(db, manager), campaign_id)
 
 
@@ -60,6 +63,7 @@ def update_campaign(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Update one of the manager's campaigns."""
     return campaigns.update_campaign(db, campaigns.manager_scope(db, manager), campaign_id, payload)
 
 
@@ -67,6 +71,7 @@ def update_campaign(
 def delete_campaign(
     campaign_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> Response:
+    """Delete one of the manager's campaigns."""
     campaigns.delete_campaign(db, campaigns.manager_scope(db, manager), campaign_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -78,6 +83,7 @@ def upload_banner(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Upload or replace a campaign's banner image."""
     return campaigns.replace_banner(db, campaigns.manager_scope(db, manager), campaign_id, image)
 
 
@@ -85,4 +91,5 @@ def upload_banner(
 def remove_banner(
     campaign_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Remove a campaign's banner image."""
     return campaigns.remove_banner(db, campaigns.manager_scope(db, manager), campaign_id)

@@ -63,7 +63,6 @@ TABLE_CONFIRMED = "TABLE_CONFIRMED"
 FLEXI_SEATING = "FLEXI_SEATING"
 TABLE_QUEUE = "TABLE_QUEUE"
 FULLY_BOOKED = "FULLY_BOOKED"
-OUTCOMES = (TABLE_CONFIRMED, FLEXI_SEATING, TABLE_QUEUE, FULLY_BOOKED)
 
 OUTCOME_LABELS = {
     TABLE_CONFIRMED: "Table Confirmed",
@@ -83,6 +82,7 @@ FLEXI_HELD_STATUS = "flexi"  # customer floor plan status of a table held back f
 
 
 def utcnow() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
@@ -104,6 +104,7 @@ class PolicyView:
 
     @classmethod
     def of(cls, row: RestaurantReservationPolicy | None) -> "PolicyView":
+        """Build a policy view from a stored row, using defaults when there is none."""
         if row is None:
             return cls()
         return cls(
@@ -118,6 +119,7 @@ class PolicyView:
         )
 
     def as_dict(self) -> dict:
+        """Return the policy as a plain dictionary."""
         return {
             "flexi_enabled": self.flexi_enabled,
             "flexi_max_guests": self.flexi_max_guests,
@@ -131,6 +133,7 @@ class PolicyView:
 
 
 def load_policy(db: Session, restaurant_id: uuid.UUID) -> PolicyView:
+    """Return the restaurant's seating policy, using defaults when none is stored."""
     return PolicyView.of(db.get(RestaurantReservationPolicy, restaurant_id))
 
 
@@ -160,21 +163,26 @@ def lock_policy(db: Session, restaurant_id: uuid.UUID) -> RestaurantReservationP
 
 @dataclass(frozen=True)
 class SlotWindow:
+    """A reservation time window on one day."""
+
     day: date
     start: time
     end: time
 
     @property
     def begins(self) -> datetime:
+        """Return the window's start as a datetime."""
         return datetime.combine(self.day, self.start)
 
     @property
     def finishes(self) -> datetime:
+        """Return the window's end as a datetime, rolling past midnight when needed."""
         finish = datetime.combine(self.day, self.end)
         return finish + timedelta(days=1) if finish <= self.begins else finish
 
 
 def slot_window(day: date, start: time, duration_minutes: int) -> SlotWindow:
+    """Return the time window of a reservation slot."""
     return SlotWindow(day, start, (datetime.combine(day, start) + timedelta(minutes=duration_minutes)).time())
 
 
@@ -312,6 +320,7 @@ def flexi_committed_guests(
 
 
 def active_queue_count(db: Session, restaurant_id: uuid.UUID, day: date) -> int:
+    """Return how many parties are actively queued at a restaurant on a day."""
     return int(
         db.query(func.count(TableQueueEntry.id))
         .filter(
@@ -352,6 +361,7 @@ def slot_plan(
     tables: list[DiningTable] | None = None,
     statuses: dict | None = None,
 ) -> tuple[Plan, list[DiningTable], dict]:
+    """Decide how a party can be seated for a slot: a table, flexi seating, the queue or fully booked."""
     tables = tables if tables is not None else load_layout_tables(db, restaurant_id)
     if statuses is None:
         statuses = slot_statuses(db, tables, window.day, window.start, duration_minutes)
@@ -481,6 +491,8 @@ def allocation_summary(
 
 @dataclass
 class Allocation:
+    """The tables chosen for a reservation and how they were allocated."""
+
     tables: tuple[DiningTable, ...]
     allocation_type: str
 

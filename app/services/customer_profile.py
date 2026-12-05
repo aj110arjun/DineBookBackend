@@ -22,6 +22,7 @@ IMAGE_FORMATS = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
 
 
 def validated_avatar(image: UploadFile, *, label: str = "Profile photos") -> bytes:
+    """Validate an uploaded avatar's type, size and image content and return its bytes."""
     expected_format = IMAGE_FORMATS.get(image.content_type)
     if expected_format is None:
         raise HTTPException(status_code=400, detail=f"{label} must be JPEG, PNG, or WebP.")
@@ -53,6 +54,7 @@ def validated_avatar(image: UploadFile, *, label: str = "Profile photos") -> byt
 
 
 def cleanup_avatar(public_id: str | None) -> None:
+    """Delete an old avatar from Cloudinary, ignoring failures."""
     if not public_id:
         return
     try:
@@ -65,6 +67,7 @@ def cleanup_avatar(public_id: str | None) -> None:
 
 
 def update_profile(db: Session, customer: User, payload: CustomerProfileUpdate) -> User:
+    """Update a user's name or phone number."""
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(customer, field, value)
     try:
@@ -76,6 +79,7 @@ def update_profile(db: Session, customer: User, payload: CustomerProfileUpdate) 
 
 
 def replace_avatar(db: Session, customer: User, image: UploadFile, *, folder: str = "customer-avatars") -> User:
+    """Upload a new avatar and replace the old one."""
     content = validated_avatar(image)
     if not all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret)):
         raise HTTPException(status_code=503, detail="Profile photo uploads are currently unavailable.")
@@ -106,6 +110,7 @@ def replace_avatar(db: Session, customer: User, image: UploadFile, *, folder: st
 
 
 def remove_avatar(db: Session, customer: User) -> User:
+    """Remove a user's avatar."""
     try:
         customer = db.query(User).filter(User.id == customer.id).populate_existing().with_for_update().one()
         old_public_id = customer.avatar_public_id

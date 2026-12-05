@@ -30,6 +30,7 @@ _HEX_SHA256 = re.compile(r"[a-fA-F0-9]{64}")
 
 
 def is_configured() -> bool:
+    """Return whether Razorpay credentials are configured."""
     return bool(settings.razorpay_key_id and reveal(settings.razorpay_key_secret))
 
 

@@ -1,3 +1,5 @@
+"""Reservation and reservation-table models."""
+
 import uuid
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
@@ -32,6 +34,8 @@ if TYPE_CHECKING:
 
 
 class ReservationStatus(str, Enum):
+    """Lifecycle status of a reservation (see ``services/reservation_state.py`` for allowed transitions)."""
+
     PENDING_PAYMENT = "PENDING_PAYMENT"
     CONFIRMED = "CONFIRMED"
     SEATED = "SEATED"
@@ -43,6 +47,8 @@ class ReservationStatus(str, Enum):
 
 
 class ReservationFulfillmentType(str, Enum):
+    """How a reservation is seated (a specific table, flexi seating, or the queue)."""
+
     TABLE_ONLY = "TABLE_ONLY"
     PREORDER = "PREORDER"
 
@@ -59,6 +65,8 @@ PENDING_OR_CONFIRMED_RESERVATION_STATUSES = (
 
 
 class Reservation(Base):
+    """A table reservation with its time slot, guests, payment and pre-order snapshot."""
+
     __tablename__ = "reservations"
     __table_args__ = (
         Index("ix_reservations_restaurant_date_status", "restaurant_id", "reservation_date", "status"),

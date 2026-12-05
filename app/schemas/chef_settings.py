@@ -6,6 +6,8 @@ from app.schemas.customer_settings import GeneralSettings
 
 
 class ChefNotificationSettings(BaseModel):
+    """Chef notification preferences."""
+
     model_config = ConfigDict(extra="forbid")
 
     in_app_enabled: StrictBool = True
@@ -18,5 +20,7 @@ class ChefNotificationSettings(BaseModel):
 
 
 class ChefSettingsResponse(BaseModel):
+    """Response body of the chef settings endpoints."""
+
     notifications: ChefNotificationSettings
     general: GeneralSettings

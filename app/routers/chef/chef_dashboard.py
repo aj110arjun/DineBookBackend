@@ -1,3 +1,5 @@
+"""Chef kitchen dashboard endpoint."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -19,4 +21,5 @@ def chef_dashboard(
     chef: User = Depends(current_chef),
     db: Session = Depends(get_db),
 ) -> ChefDashboardResponse:
+    """Return the kitchen dashboard for the chef's restaurant."""
     return dashboard(db, staff_restaurant(chef, db), params)

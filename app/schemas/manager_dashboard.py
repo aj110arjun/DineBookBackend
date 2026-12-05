@@ -10,6 +10,8 @@ from app.services.table_availability import RESTAURANT_TIMEZONE
 
 
 class DashboardQuery(BaseModel):
+    """Query parameters for the manager dashboard period."""
+
     model_config = ConfigDict(extra="forbid")
 
     start_date: date | None = None
@@ -35,6 +37,8 @@ class DashboardQuery(BaseModel):
 
 
 class Period(BaseModel):
+    """The resolved reporting and comparison periods."""
+
     start_date: date
     end_date: date
     previous_start_date: date
@@ -44,12 +48,16 @@ class Period(BaseModel):
 
 
 class Metric(BaseModel):
+    """A metric with its previous-period value and percentage change."""
+
     value: Decimal
     previous: Decimal
     change_percent: Decimal | None
 
 
 class Overview(BaseModel):
+    """Headline metrics for the manager dashboard."""
+
     revenue: Metric
     orders: Metric
     reservations: Metric
@@ -59,11 +67,15 @@ class Overview(BaseModel):
 
 
 class StatusCount(BaseModel):
+    """Number of orders or reservations in one status."""
+
     status: str
     count: int
 
 
 class TrendPoint(BaseModel):
+    """Order or reservation counts for one point on a trend chart."""
+
     date: date
     total: int = 0
     completed: int = 0
@@ -72,6 +84,8 @@ class TrendPoint(BaseModel):
 
 
 class RevenuePoint(BaseModel):
+    """Revenue figures for one point on the revenue chart."""
+
     date: date
     gross: Decimal = Decimal(0)
     refunds: Decimal = Decimal(0)
@@ -81,6 +95,8 @@ class RevenuePoint(BaseModel):
 
 
 class RevenueSummary(BaseModel):
+    """Revenue totals for the manager dashboard period."""
+
     gross: Decimal
     refunds: Decimal
     commissions: Decimal
@@ -89,6 +105,8 @@ class RevenueSummary(BaseModel):
 
 
 class PopularItem(BaseModel):
+    """A best-selling menu item."""
+
     key: str
     name: str
     quantity: int
@@ -96,6 +114,8 @@ class PopularItem(BaseModel):
 
 
 class CustomerPoint(BaseModel):
+    """New and returning customers for one point on the trend chart."""
+
     date: date
     total: int
     new: int
@@ -103,6 +123,8 @@ class CustomerPoint(BaseModel):
 
 
 class CustomerSummary(BaseModel):
+    """Customer totals and retention for the manager dashboard."""
+
     new: int
     returning: int
     retention_percent: Decimal
@@ -110,17 +132,23 @@ class CustomerSummary(BaseModel):
 
 
 class PaymentMethod(BaseModel):
+    """Payment count and amount for one payment method."""
+
     method: str
     count: int
     amount: Decimal
 
 
 class Peak(BaseModel):
+    """A busy hour or day and its count."""
+
     label: str
     count: int
 
 
 class Operations(BaseModel):
+    """Order and reservation operations for the manager dashboard."""
+
     order_status: list[StatusCount]
     reservation_status: list[StatusCount]
     order_trend: list[TrendPoint]
@@ -135,6 +163,8 @@ class Operations(BaseModel):
 
 
 class TableSummary(BaseModel):
+    """Live table occupancy counts."""
+
     total: int
     occupied: int
     available: int
@@ -144,6 +174,8 @@ class TableSummary(BaseModel):
 
 
 class LiveTable(BaseModel):
+    """A table's live status."""
+
     id: str
     name: str
     floor: str
@@ -152,6 +184,8 @@ class LiveTable(BaseModel):
 
 
 class UpcomingReservation(BaseModel):
+    """An upcoming reservation on the manager dashboard."""
+
     id: str
     booking_reference: str | None = None  # DBR; None only for bookings made before DBRs existed
     date: date
@@ -161,6 +195,8 @@ class UpcomingReservation(BaseModel):
 
 
 class ActiveOrder(BaseModel):
+    """An order still in progress."""
+
     id: str
     status: str
     amount: Decimal
@@ -168,6 +204,8 @@ class ActiveOrder(BaseModel):
 
 
 class LiveData(BaseModel):
+    """Live tables, reservations and orders for the manager dashboard."""
+
     as_of: datetime
     tables: TableSummary
     table_preview: list[LiveTable]
@@ -176,6 +214,8 @@ class LiveData(BaseModel):
 
 
 class RecentReview(BaseModel):
+    """A recent review on the manager dashboard."""
+
     id: str
     rating: int
     content: str
@@ -183,6 +223,8 @@ class RecentReview(BaseModel):
 
 
 class ReviewSummary(BaseModel):
+    """Review totals, rating distribution and recent reviews."""
+
     total: int
     average: Decimal
     distribution: list[StatusCount]
@@ -190,6 +232,8 @@ class ReviewSummary(BaseModel):
 
 
 class DashboardResponse(BaseModel):
+    """Response body of the manager dashboard."""
+
     manager_name: str
     restaurant_name: str
     period: Period

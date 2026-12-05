@@ -1,3 +1,5 @@
+"""Admin platform ledger: on-screen report and PDF, Excel or CSV export."""
+
 from contextlib import contextmanager
 from typing import Annotated
 
@@ -17,6 +19,7 @@ router = APIRouter(prefix="/api/admin/ledger", tags=["admin platform ledger"])
 
 @contextmanager
 def ledger_scope(db):
+    """Yield a read-only, repeatable-read session with a statement timeout for building ledger reports."""
     bind = db.get_bind()
     db.rollback()
     with Session(bind, autoflush=False) as read:
@@ -33,6 +36,7 @@ def platform_ledger(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ):
+    """Return the platform ledger for the selected period."""
     response.headers["Cache-Control"] = "no-store"
     with ledger_scope(db) as read:
         return ledger_report(read, params)
@@ -42,6 +46,7 @@ def platform_ledger(
 def download_ledger(
     params: Annotated[LedgerExportQuery, Query()], admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ):
+    """Download the platform ledger as a PDF, Excel or CSV file."""
     with ledger_scope(db) as read:
         report = ledger_report(read, params, export=True)
     body, content_type = export_ledger(report, params.format)

@@ -67,6 +67,7 @@ PaymentOutcome = Literal["confirmed", "refunded"]
 
 
 def utcnow() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
@@ -84,6 +85,7 @@ def reservation_code(item: Reservation) -> str:
 
 
 def preorder_order_key(reservation_id: uuid.UUID) -> uuid.UUID:
+    """Return the deterministic idempotency key for a reservation's pre-order food order."""
     return uuid.uuid5(PREORDER_ORDER_NAMESPACE, str(reservation_id))
 
 
@@ -178,6 +180,7 @@ def release_lapsed_holds(db: Session, table_ids: Iterable[uuid.UUID], now: datet
 
 
 def reservation_table_ids(db: Session, item: Reservation) -> list[uuid.UUID]:
+    """Return the ids of the tables held by a reservation."""
     return [row for (row,) in db.query(ReservationTable.table_id).filter(ReservationTable.reservation_id == item.id)]
 
 

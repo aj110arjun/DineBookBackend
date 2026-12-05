@@ -1,3 +1,5 @@
+"""Chef account settings, notification defaults and delivery checks."""
+
 from app.models.notifications import NotificationCategory, NotificationPreference, NotificationType
 from app.schemas.chef_settings import ChefNotificationSettings
 from app.services.customer_settings import CATEGORY_FIELDS, notification_field, notification_values, settings_response
@@ -9,16 +11,19 @@ CHEF_CATEGORY_FIELDS = {
 
 
 def chef_notification_values(db, chef_id):
+    """Return the chef's notification preferences with defaults applied."""
     return notification_values(db, chef_id, defaults=CHEF_NOTIFICATION_DEFAULTS, category_fields=CHEF_CATEGORY_FIELDS)
 
 
 def chef_settings_response(db, chef, **kwargs):
+    """Return the chef's settings, applying any requested changes."""
     return settings_response(
         db, chef, defaults=CHEF_NOTIFICATION_DEFAULTS, category_fields=CHEF_CATEGORY_FIELDS, **kwargs
     )
 
 
 def chef_notification_allowed(db, chef, *, notification_type, category, metadata=None):
+    """Return whether a chef should receive a notification; security and account messages always go through."""
     if notification_type.startswith(("security.", "account.", "legal.")) or notification_type in {
         NotificationType.RESTAURANT_SUSPENDED.value,
         NotificationType.SYSTEM_INCIDENT.value,

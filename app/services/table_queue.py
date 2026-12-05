@@ -124,10 +124,13 @@ HOLDING_SOURCES = frozenset(
 
 
 class InvalidQueueTransition(ValueError):
+    """Raised when a queue entry cannot move to the requested status."""
+
     pass
 
 
 def utcnow() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
@@ -143,10 +146,12 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def queue_reference(entry: TableQueueEntry) -> str:
+    """Return the customer-facing reference of a queue entry."""
     return f"TQ-{entry.sequence}"
 
 
 def can_move(current: str, target: str) -> bool:
+    """Return whether a queue entry may move from ``current`` to ``target``."""
     return target in QUEUE_TRANSITIONS.get(current, frozenset())
 
 
@@ -163,10 +168,12 @@ move_entry = _move
 
 
 def entry_window(entry: TableQueueEntry) -> SlotWindow:
+    """Return the slot window a queue entry is waiting for."""
     return slot_window(entry.requested_date, entry.start_time, entry.duration_minutes)
 
 
 def windows_overlap(first: SlotWindow, second: SlotWindow) -> bool:
+    """Return whether two slot windows overlap."""
     return first.begins < second.finishes and second.begins < first.finishes
 
 
@@ -354,6 +361,8 @@ def on_reservation_status_change(
 
 @dataclass
 class JoinRequest:
+    """A validated request to join the table queue."""
+
     restaurant_id: uuid.UUID
     requested_date: date
     start_time: time
@@ -452,6 +461,7 @@ def join_queue(db: Session, customer: User, request: JoinRequest) -> tuple[Table
 
 
 def day_entries(db: Session, restaurant_id: uuid.UUID, day: date) -> list[TableQueueEntry]:
+    """Return a restaurant's queue entries for a day, in queue order."""
     return (
         db.query(TableQueueEntry)
         .filter(
@@ -464,6 +474,7 @@ def day_entries(db: Session, restaurant_id: uuid.UUID, day: date) -> list[TableQ
 
 
 def lock_customer_entry(db: Session, customer: User, entry_id: uuid.UUID) -> TableQueueEntry:
+    """Lock and return one of the customer's queue entries, or raise 404."""
     entry = (
         db.query(TableQueueEntry)
         .filter(TableQueueEntry.id == entry_id, TableQueueEntry.user_id == customer.id)
@@ -477,6 +488,7 @@ def lock_customer_entry(db: Session, customer: User, entry_id: uuid.UUID) -> Tab
 
 
 def offered_reservation(db: Session, entry_id: uuid.UUID, *, lock: bool) -> Reservation | None:
+    """Return the held reservation offered to a queue entry, if any."""
     query = db.query(Reservation).filter(Reservation.queue_entry_id == entry_id).populate_existing()
     return (query.with_for_update() if lock else query).one_or_none()
 
@@ -497,6 +509,7 @@ def leave_queue(db: Session, customer: User, entry_id: uuid.UUID) -> TableQueueE
 
 
 def decline_offer(db: Session, customer: User, entry_id: uuid.UUID) -> TableQueueEntry:
+    """Decline a queue offer: release the held reservation and move the entry on."""
     from app.services.reservation_booking import cancel_reservation_record
 
     item = offered_reservation(db, entry_id, lock=True)
@@ -567,6 +580,8 @@ def accept_offer_with_wallet(db: Session, customer: User, entry_id: uuid.UUID) -
 
 @dataclass
 class PromotionResult:
+    """Counts of queue entries offered, skipped and expired in one promotion run."""
+
     offered: list[TableQueueEntry]
     skipped: int = 0
     expired: int = 0
@@ -989,6 +1004,7 @@ def entry_payloads(db: Session, entries: list[TableQueueEntry], *, for_staff: bo
 
 
 def promotion_payloads(db: Session, rows: list[QueuePromotion]) -> list[dict]:
+    """Build realtime payloads for queue promotions."""
     entries = {
         row.id: row
         for row in db.query(TableQueueEntry).filter(TableQueueEntry.id.in_({item.queue_entry_id for item in rows}))

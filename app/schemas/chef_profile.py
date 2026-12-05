@@ -1,3 +1,5 @@
+"""Request and response schemas for the chef profile."""
+
 from datetime import datetime
 import uuid
 
@@ -13,11 +15,15 @@ class ChefProfileUpdate(CustomerProfileUpdate):
 
 class ChefDetails(CustomerResponse):
     # Existing account addresses, including legacy ones, remain displayable.
+    """Chef profile fields returned by the API."""
+
     email: str
     updated_at: datetime
 
 
 class ChefRestaurantDetails(BaseModel):
+    """Restaurant details shown on the chef profile."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -32,5 +38,7 @@ class ChefRestaurantDetails(BaseModel):
 
 
 class ChefProfileResponse(BaseModel):
+    """Response body of the chef profile endpoints."""
+
     chef: ChefDetails
     restaurant: ChefRestaurantDetails | None

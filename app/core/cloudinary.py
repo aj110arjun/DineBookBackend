@@ -1,3 +1,5 @@
+"""Cloudinary upload and delete helpers for menu images and restaurant documents."""
+
 import cloudinary
 import cloudinary.uploader
 
@@ -12,6 +14,7 @@ cloudinary.config(
 
 
 def upload_file(file, folder: str, resource_type: str = "auto"):
+    """Upload a file to Cloudinary under ``folder`` and return the API response."""
     result = cloudinary.uploader.upload(
         file,
         folder=folder,
@@ -21,6 +24,7 @@ def upload_file(file, folder: str, resource_type: str = "auto"):
 
 
 def delete_file(public_id: str, resource_type: str = "image"):
+    """Delete a Cloudinary asset by its public id and return the API response."""
     return cloudinary.uploader.destroy(
         public_id,
         resource_type=resource_type,

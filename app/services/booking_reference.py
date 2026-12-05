@@ -41,6 +41,7 @@ MAX_ATTEMPTS = 8
 
 
 def generate_reference() -> str:
+    """Generate a random booking reference from an unambiguous alphabet."""
     return "".join(secrets.choice(ALPHABET) for _ in range(REFERENCE_LENGTH))
 
 
@@ -74,11 +75,13 @@ def reference_exists(db: Session, reference: str | None, **scope) -> bool:
 
 
 def booking_status_for(reservation: Reservation) -> str:
+    """Return the booking status that matches a reservation's status."""
     status = str(getattr(reservation.status, "value", reservation.status))
     return RESERVATION_TO_BOOKING_STATUS.get(status, BookingStatus.BOOKED).value
 
 
 def session_for_reservation(db: Session, reservation_id: uuid.UUID) -> BookingSession | None:
+    """Return the booking session for a reservation, or ``None``."""
     return db.query(BookingSession).filter(BookingSession.reservation_id == reservation_id).one_or_none()
 
 

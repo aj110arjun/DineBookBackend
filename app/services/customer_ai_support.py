@@ -18,6 +18,8 @@ from app.services.ollama_service import ollama_service, OllamaServiceError
 
 
 class CustomerAIModelResponse(BaseModel):
+    """The structured plan and optional FAQ answer returned by the language model."""
+
     model_config = ConfigDict(extra="forbid")
 
     plan: AIPlan
@@ -101,6 +103,7 @@ COPY = {
 
 
 def detect_language(message, requested="auto", previous="en"):
+    """Return the reply language: the requested one, or detected from the message or previous turn."""
     if requested != "auto":
         return requested
     if re.search(r"[\u0d00-\u0d7f]", message) or re.search(r"\b(ente|enikku|aayo|evide|venam|undo)\b", message, re.I):
@@ -113,6 +116,7 @@ def detect_language(message, requested="auto", previous="en"):
 
 
 def simple_plan(payload, previous):
+    """Build a plan from keyword rules, without calling the language model."""
     value = payload.message.casefold()
     action = payload.action
     words = [
@@ -176,6 +180,7 @@ def simple_plan(payload, previous):
 
 
 def format_retrieved_faq(knowledge, language):
+    """Format retrieved knowledge-base articles as context for the language model."""
     return "\n\n".join(
         f"FAQ source ({document['key']}):\n"
         f"Title: {document['title'].get(language, document['title']['en'])}\n"
@@ -185,6 +190,7 @@ def format_retrieved_faq(knowledge, language):
 
 
 async def route_plan(payload, previous, history, knowledge, language):
+    """Decide the action for a message: keyword rules first, then the language model, with a safe fallback."""
     plan = simple_plan(payload, previous)
     if plan.action != "faq":
         return plan, False, None
@@ -238,6 +244,7 @@ async def route_plan(payload, previous, history, knowledge, language):
 
 
 def retrieve_knowledge(bind, message, language):
+    """Return up to three knowledge-base articles that best match the message."""
     query = message.casefold()
     query += " " + " ".join(expansion for phrase, expansion in FAQ_QUERY_EXPANSIONS.items() if phrase in query)
     query_terms = set(re.findall(r"[\w]+", query, re.UNICODE))
@@ -277,6 +284,7 @@ def retrieve_knowledge(bind, message, language):
 
 
 def read_answer(bind, user_id, plan, language, knowledge, faq_answer, limited=False):
+    """Run the planned read-only lookup and build the answer."""
     with Session(bind, autoflush=False) as db:
         if db.get_bind().dialect.name == "postgresql":
             db.execute(text("SET TRANSACTION READ ONLY"))
@@ -344,6 +352,7 @@ def read_answer(bind, user_id, plan, language, knowledge, faq_answer, limited=Fa
 
 
 async def answer_customer(bind, user_id, payload, state):
+    """Answer a customer's AI support message and return the answer and updated conversation state."""
     language = detect_language(payload.message, payload.language, state["language"])
     knowledge = await run_in_threadpool(retrieve_knowledge, bind, payload.message, language)
     plan, limited, faq_answer = await route_plan(

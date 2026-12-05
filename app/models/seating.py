@@ -44,11 +44,15 @@ def _utcnow() -> datetime:
 
 
 class AllocationType(str, Enum):
+    """How a reservation was seated: a specific table, flexi seating or the queue."""
+
     TABLE = "TABLE"
     FLEXI = "FLEXI"
 
 
 class QueuePriorityMode(str, Enum):
+    """How a restaurant orders its table queue."""
+
     FIFO = "FIFO"
     PRIORITY = "PRIORITY"
 
@@ -56,12 +60,16 @@ class QueuePriorityMode(str, Enum):
 class QueueSkipPolicy(str, Enum):
     # A party that cannot fit the released capacity is passed over (with a recorded reason)
     # so a smaller party behind it can be offered the table.
+    """What happens to a queued party that cannot be seated when its turn comes."""
+
     SKIP_UNFIT = "SKIP_UNFIT"
     # Nobody behind an unfit party for an overlapping time is offered capacity first.
     STRICT = "STRICT"
 
 
 class QueueEntryStatus(str, Enum):
+    """Lifecycle status of a table-queue entry."""
+
     WAITING = "WAITING"
     OFFERED = "OFFERED"  # capacity secured with a hold; awaiting the customer's acceptance
     ACCEPTED = "ACCEPTED"  # the offered booking was paid and confirmed (terminal)
@@ -75,6 +83,8 @@ ACTIVE_QUEUE_STATUSES = (QueueEntryStatus.WAITING, QueueEntryStatus.OFFERED)
 
 
 class PromotionOutcome(str, Enum):
+    """Result of trying to promote a queued party to a table."""
+
     OFFERED = "OFFERED"
     ACCEPTED = "ACCEPTED"
     DECLINED = "DECLINED"
@@ -83,6 +93,8 @@ class PromotionOutcome(str, Enum):
 
 
 class CapacityEventStatus(str, Enum):
+    """Processing status of a capacity change that may free tables for the queue."""
+
     PENDING = "PENDING"
     PROCESSED = "PROCESSED"
     FAILED = "FAILED"
@@ -135,6 +147,8 @@ class RestaurantReservationPolicy(Base):
 
 
 class TableQueueEntry(Base):
+    """A customer waiting for a table, in restaurant order by ``sequence``."""
+
     __tablename__ = "table_queue_entries"
     __table_args__ = (
         # One active entry per customer, restaurant and date (duplicate protection under races).

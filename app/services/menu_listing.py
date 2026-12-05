@@ -24,6 +24,7 @@ def menu_page(
     preorder: bool = False,
     is_vegetarian: bool | None = None,
 ):
+    """Return a page of a restaurant's menu with search and category filters."""
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None or (public and restaurant.status != RestaurantStatus.APPROVED):
         raise HTTPException(404, "Restaurant not found.")

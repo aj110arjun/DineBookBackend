@@ -23,14 +23,17 @@ STATUSES = tuple(status.value for status in OrderStatus)
 
 def aware(value):
     # PostgreSQL returns aware instants. SQLite fixtures lose their UTC offset.
+    """Return ``value`` as an aware datetime, treating naive values as UTC."""
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def midnight(day):
+    """Return midnight of ``day`` in the restaurant time zone as a UTC datetime."""
     return datetime.combine(day, time.min, RESTAURANT_TIMEZONE).astimezone(timezone.utc)
 
 
 def bucket(db, column, hourly=False):
+    """Return a SQL expression that buckets ``column`` by hour or by day in the restaurant time zone."""
     if db.get_bind().dialect.name == "postgresql":
         return func.to_char(
             func.timezone(str(RESTAURANT_TIMEZONE), column), 'YYYY-MM-DD"T"HH24:00' if hourly else "YYYY-MM-DD"
@@ -40,6 +43,7 @@ def bucket(db, column, hourly=False):
 
 def kitchen_items(items):
     # Explicit allowlist strips prices, payment fields, and snapshot metadata.
+    """Normalise order item snapshots into kitchen item rows."""
     return [
         {
             "food_name": item.get("food_name") or item.get("name") or "Unnamed item",
@@ -68,6 +72,7 @@ def _event_reference(resource_id, order_reservations, references) -> str | None:
 
 
 def table_maps(db, rid, orders, visits):
+    """Return the tables for each reservation and walk-in order, keyed by reservation and by table."""
     reservation_ids = {row.reservation_id for row in orders if row.reservation_id} | {row.id for row in visits}
     table_ids = {row.table_id for row in orders if row.table_id}
     by_visit, by_table = {}, {}
@@ -97,6 +102,7 @@ def table_maps(db, rid, orders, visits):
 
 
 def dashboard(db, restaurant, params, *, now=None):
+    """Build the chef's kitchen dashboard."""
     now = aware(now or datetime.now(timezone.utc))
     today = now.astimezone(RESTAURANT_TIMEZONE).date()
     rid = restaurant.id

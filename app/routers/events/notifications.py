@@ -1,3 +1,5 @@
+"""In-app notification endpoints for every role: list, counts, preferences, read state and dismissal."""
+
 import uuid
 from datetime import datetime, timezone
 
@@ -81,6 +83,7 @@ def list_notifications(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List the signed-in user's notifications with filters and pagination."""
     user = _user(token, db)
     query = db.query(Notification).filter(Notification.recipient_id == user.id)
     if unread is not None:
@@ -102,6 +105,7 @@ def list_notifications(
 
 @router.get("/unread-count")
 def unread_count(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)) -> dict:
+    """Return the number of unread notifications."""
     user = _user(token, db)
     count = (
         db.query(func.count(Notification.id))
@@ -112,6 +116,8 @@ def unread_count(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), 
 
 
 class PreferenceUpdate(BaseModel):
+    """Request body for changing notification category preferences."""
+
     preferences: dict[str, bool] = Field(max_length=8)
 
 
@@ -119,6 +125,7 @@ class PreferenceUpdate(BaseModel):
 def get_preferences(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)
 ) -> dict:
+    """Return the user's notification preferences for every category."""
     user = _user(token, db)
     configured = {
         row.category: row.enabled for row in db.query(NotificationPreference).filter_by(user_id=user.id).all()
@@ -152,6 +159,7 @@ def update_preferences(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Update the user's notification category preferences."""
     user = _user(token, db)
     if any(key.upper() not in CATEGORIES for key in payload.preferences):
         raise HTTPException(400, "Unknown notification category.")
@@ -202,6 +210,7 @@ def update_preferences(
 
 @router.patch("/read-all")
 def mark_all_read(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)) -> dict:
+    """Mark all of the user's notifications as read."""
     user = _user(token, db)
     now = datetime.now(timezone.utc)
     db.query(Notification).filter(Notification.recipient_id == user.id, Notification.is_read.is_(False)).update(
@@ -217,6 +226,7 @@ def get_notification(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return one of the user's notifications."""
     user = _user(token, db)
     item = db.query(Notification).filter_by(id=notification_id, recipient_id=user.id).first()
     if item is None:
@@ -230,6 +240,7 @@ def mark_read(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Mark one of the user's notifications as read."""
     user = _user(token, db)
     item = db.query(Notification).filter_by(id=notification_id, recipient_id=user.id).first()
     if item is None:
@@ -246,6 +257,7 @@ def delete_notification(
     token: str | None = Cookie(default=None, alias=ACCESS_COOKIE),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Dismiss one of the user's notifications."""
     user = _user(token, db)
     item = db.query(Notification).filter_by(id=notification_id, recipient_id=user.id).first()
     if item is None:

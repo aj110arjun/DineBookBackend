@@ -1,3 +1,5 @@
+"""Request and response schemas for customer settings."""
+
 from typing import Literal
 from zoneinfo import available_timezones
 
@@ -7,6 +9,8 @@ IANA_TIMEZONES = available_timezones() - {"localtime", "Factory"}
 
 
 class NotificationSettings(BaseModel):
+    """Customer notification preferences."""
+
     model_config = ConfigDict(extra="forbid")
 
     email_enabled: StrictBool = True
@@ -26,10 +30,14 @@ class NotificationSettings(BaseModel):
 
 class NotificationSettingsUpdate(NotificationSettings):
     # Defaults are omitted by exclude_unset; explicitly supplied nulls are invalid.
+    """Request body for updating notification preferences."""
+
     pass
 
 
 class GeneralSettings(BaseModel):
+    """Display preferences: theme, language, date and time formats and time zone."""
+
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
     theme: Literal["light", "dark", "system"] = "system"
@@ -47,9 +55,13 @@ class GeneralSettings(BaseModel):
 
 
 class GeneralSettingsUpdate(GeneralSettings):
+    """Request body for updating display preferences."""
+
     pass
 
 
 class CustomerSettingsResponse(BaseModel):
+    """Response body of the customer settings endpoints."""
+
     notifications: NotificationSettings
     general: GeneralSettings

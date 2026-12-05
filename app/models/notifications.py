@@ -1,3 +1,5 @@
+"""In-app notifications and per-user notification preferences."""
+
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -10,6 +12,8 @@ from app.db.database import Base
 
 
 class NotificationCategory(str, Enum):
+    """Group a notification belongs to, used for user preferences."""
+
     RESERVATION = "RESERVATION"
     ORDER = "ORDER"
     PAYMENT = "PAYMENT"
@@ -21,6 +25,8 @@ class NotificationCategory(str, Enum):
 
 
 class NotificationPriority(str, Enum):
+    """Display priority of a notification."""
+
     LOW = "LOW"
     NORMAL = "NORMAL"
     HIGH = "HIGH"
@@ -28,11 +34,15 @@ class NotificationPriority(str, Enum):
 
 
 class NotificationChannel(str, Enum):
+    """Delivery channel for a notification (in-app or email)."""
+
     IN_APP = "in_app"
     EMAIL = "email"
 
 
 class NotificationType(str, Enum):
+    """The specific event a notification reports."""
+
     PAYMENT_FAILED = "payment.failed"
     PAYMENT_SUCCESS = "payment.success"
     WALLET_TOPUP_SUCCESS = "wallet.topup.success"
@@ -55,6 +65,8 @@ class NotificationType(str, Enum):
 
 
 class Notification(Base):
+    """A notification delivered to one user, optionally tied to a restaurant."""
+
     __tablename__ = "notifications"
     __table_args__ = (
         Index("ix_notifications_recipient_created", "recipient_id", "created_at", "id"),
@@ -88,6 +100,8 @@ class Notification(Base):
 
 
 class NotificationPreference(Base):
+    """Whether a user receives notifications of a given category."""
+
     __tablename__ = "notification_preferences"
     __table_args__ = (UniqueConstraint("user_id", "category", name="uq_notification_preferences_user_category"),)
 

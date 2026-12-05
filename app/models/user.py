@@ -1,3 +1,5 @@
+"""User accounts for all four roles, and email verification codes."""
+
 import enum
 import uuid
 from datetime import datetime, timezone
@@ -10,6 +12,8 @@ from app.db.database import Base
 
 
 class UserRole(str, enum.Enum):
+    """Portal role of a user account."""
+
     CUSTOMER = "CUSTOMER"
     CHEF = "CHEF"
     MANAGER = "MANAGER"
@@ -17,6 +21,8 @@ class UserRole(str, enum.Enum):
 
 
 class AccountStatus(str, enum.Enum):
+    """Approval or suspension state of a user account."""
+
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
@@ -26,6 +32,8 @@ class AccountStatus(str, enum.Enum):
 
 
 class User(Base):
+    """A customer, chef, manager or platform administrator account."""
+
     __tablename__ = "users"
     __table_args__ = (Index("ix_users_role_status", "role", "status"),)
 
@@ -60,6 +68,7 @@ class User(Base):
 
     @property
     def chef_invite_expired(self) -> bool:
+        """Return whether the chef's invitation password has expired."""
         deadline = self.chef_invite_expires_at
         if deadline is None:
             return False
@@ -71,6 +80,8 @@ class User(Base):
 
 
 class EmailVerificationCode(Base):
+    """A hashed, expiring email verification code."""
+
     __tablename__ = "email_verification_codes"
 
     email: Mapped[str] = mapped_column(String(320), primary_key=True)

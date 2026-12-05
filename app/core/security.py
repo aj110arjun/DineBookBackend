@@ -1,3 +1,5 @@
+"""Password hashing, JWT session tokens and password policy."""
+
 import base64
 import hashlib
 import hmac
@@ -20,10 +22,12 @@ def _signing_key() -> bytes:
 
 
 def hash_password(password: str) -> str:
+    """Hash a password (or other secret) with Argon2."""
     return _password_hash.hash(password)
 
 
 def verify_secret(secret: str, secret_hash: str) -> bool:
+    """Return whether ``secret`` matches ``secret_hash``; any verification error counts as a mismatch."""
     try:
         return _password_hash.verify(secret, secret_hash)
     except Exception:
@@ -31,6 +35,7 @@ def verify_secret(secret: str, secret_hash: str) -> bool:
 
 
 def create_access_token(subject: str, *, auth_method: str | None = None) -> tuple[str, datetime]:
+    """Create a signed HS256 access token for ``subject`` and return it with its expiry time."""
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
     header = _base64url(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
     payload = _base64url(
@@ -53,6 +58,7 @@ def create_access_token(subject: str, *, auth_method: str | None = None) -> tupl
 
 
 def decode_access_token(token: str) -> dict:
+    """Decode and verify an access token's signature, issuer, audience and expiry, and return its claims."""
     try:
         header_part, payload_part, signature_part = token.split(".")
         header = json.loads(_base64url_decode(header_part))
@@ -100,6 +106,7 @@ def decode_access_token(token: str) -> dict:
 
 
 def session_is_current(payload: dict, user) -> bool:
+    """Return whether a token was issued after the user's last password change."""
     changed_at = user.password_changed_at
     if changed_at is None:
         return True
@@ -112,6 +119,7 @@ def session_is_current(payload: dict, user) -> bool:
 
 
 def validate_new_password(value: str) -> str:
+    """Validate a new password against the length and composition policy and return it unchanged."""
     if not 8 <= len(value) <= 128:
         raise ValueError("Password must contain between 8 and 128 characters.")
     if not any(char.isalpha() for char in value) or not any(

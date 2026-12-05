@@ -10,6 +10,8 @@ from app.models.orders import OrderStatus
 
 
 class KitchenOrderFilter(str, Enum):
+    """Filter for the kitchen order queue."""
+
     ACTIVE = "ACTIVE"
     PLACED = OrderStatus.PLACED.value
     ACCEPTED = OrderStatus.ACCEPTED.value
@@ -18,6 +20,8 @@ class KitchenOrderFilter(str, Enum):
 
 
 class ChefDashboardQuery(BaseModel):
+    """Query parameters for the chef dashboard."""
+
     period: Literal["today", "last7", "last30"] = "today"
     status: KitchenOrderFilter = KitchenOrderFilter.ACTIVE
     page: int = Field(default=1, ge=1)
@@ -25,18 +29,24 @@ class ChefDashboardQuery(BaseModel):
 
 
 class KitchenItem(BaseModel):
+    """One line of a kitchen order."""
+
     food_name: str
     variant_name: str | None = None
     quantity: int
 
 
 class KitchenTable(BaseModel):
+    """The table a kitchen order is served at."""
+
     id: str
     table_number: str
     floor_name: str | None = None
 
 
 class KitchenOrder(BaseModel):
+    """An order as shown in the kitchen queue."""
+
     id: str
     # Reservation journey orders carry the booking's DBR; walk-in/spot orders have none.
     booking_reference: str | None = None
@@ -57,6 +67,8 @@ class KitchenOrder(BaseModel):
 
 
 class KitchenQueue(BaseModel):
+    """A page of the kitchen order queue."""
+
     items: list[KitchenOrder]
     total: int
     page: int
@@ -64,6 +76,8 @@ class KitchenQueue(BaseModel):
 
 
 class KitchenReservation(BaseModel):
+    """An upcoming reservation shown on the kitchen dashboard."""
+
     id: str
     booking_reference: str | None = None  # DBR; None only for bookings made before DBRs existed
     arrival_at: datetime
@@ -74,6 +88,8 @@ class KitchenReservation(BaseModel):
 
 
 class KitchenSummary(BaseModel):
+    """Headline order counts for the kitchen dashboard."""
+
     today_orders: int
     yesterday_orders: int
     orders_change_percent: float | None
@@ -85,16 +101,22 @@ class KitchenSummary(BaseModel):
 
 
 class VolumePoint(BaseModel):
+    """Order volume for one day."""
+
     date: str
     total: int
 
 
 class KitchenStatusCount(BaseModel):
+    """Number of kitchen orders in one status."""
+
     status: str
     count: int
 
 
 class PreparationPoint(BaseModel):
+    """Average preparation time for one day."""
+
     date: date
     prepared_orders: int
     measured_orders: int
@@ -102,6 +124,8 @@ class PreparationPoint(BaseModel):
 
 
 class KitchenPerformance(BaseModel):
+    """Preparation-time performance and delays for the kitchen dashboard."""
+
     prepared_today: int
     measured_today: int
     average_preparation_minutes: float | None
@@ -111,6 +135,8 @@ class KitchenPerformance(BaseModel):
 
 
 class KitchenActivity(BaseModel):
+    """One event in the kitchen activity feed."""
+
     id: str
     order_id: str
     booking_reference: str | None = None
@@ -120,6 +146,8 @@ class KitchenActivity(BaseModel):
 
 
 class ChefDashboardResponse(BaseModel):
+    """Response body of the chef dashboard."""
+
     as_of: datetime
     timezone: str
     today: date

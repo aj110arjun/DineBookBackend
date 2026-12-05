@@ -1,3 +1,5 @@
+"""Reservations: availability, booking, payment, cancellation, manager operations and timelines."""
+
 import logging
 import uuid
 from typing import Annotated
@@ -18,7 +20,6 @@ from app.models.menu import Category, Food, FoodVariant
 from app.models.orders import FoodOrder, OrderStatus
 from app.models.offers import (
     FoodOrderOffer,
-    OfferApplicationMode,
     OfferApplicability,
     OfferDiscountType,
     OfferRedemption,
@@ -26,7 +27,6 @@ from app.models.offers import (
 )
 from app.models.payment_values import PaymentMethod, PaymentStatus
 from app.services.cart_discounts import (
-    CartOfferPricing,
     allocate_discount,
     applied_offer_totals,
     offer_snapshot,
@@ -116,6 +116,7 @@ IDEMPOTENCY_KEY_PATTERN = r"^[A-Za-z0-9_\-:.]{8,64}$"
 
 
 def no_show_cooldown_until(db: Session, customer_id: uuid.UUID) -> datetime | None:
+    """Return when a customer may book again after a recent no-show, or ``None`` if there is no cooldown."""
     latest_no_show = (
         db.query(Reservation.no_show_at)
         .filter(
@@ -134,25 +135,35 @@ def no_show_cooldown_until(db: Session, customer_id: uuid.UUID) -> datetime | No
 
 
 class PreorderItem(BaseModel):
+    """One pre-ordered menu item on a new reservation."""
+
     variant_id: uuid.UUID
     quantity: int = Field(ge=1, le=99)
 
 
 class ManagerPreorderItem(BaseModel):
+    """One menu item a manager adds to a reservation's pre-order."""
+
     variant_id: uuid.UUID
     quantity: int = Field(ge=1, le=99)
 
 
 class ManagerReservationStatus(BaseModel):
+    """Request body for a manager changing a reservation's status."""
+
     status: str = Field(pattern="^(SEATED|COMPLETED|NO_SHOW|REJECTED)$")
     reason: str | None = Field(default=None, max_length=500)
 
 
 class ManagerReservationCancellation(BaseModel):
+    """Request body for a manager cancelling a reservation."""
+
     reason: str | None = Field(default=None, max_length=500)
 
 
 class ReservationCreate(BaseModel):
+    """Request body for creating a reservation, with seating, pre-order and payment choices."""
+
     restaurant_id: uuid.UUID
     reservation_date: date
     start_time: time
@@ -199,6 +210,7 @@ class ReservationCreate(BaseModel):
 def resolve_preorder_payment_method(
     fulfillment_type: str, selected_method: str | None, reservation_method: str
 ) -> str | None:
+    """Return the payment method for a pre-order, or ``None`` when the reservation has none."""
     if fulfillment_type != ReservationFulfillmentType.PREORDER:
         return None
     method = selected_method or PaymentMethod.PAY_AT_DESK
@@ -211,6 +223,7 @@ def resolve_preorder_payment_method(
 
 
 def restaurant_for_staff(staff: User, db: Session) -> Restaurant:
+    """Return the restaurant a manager or chef works for, or raise 404."""
     restaurant = (
         db.query(Restaurant)
         .filter(Restaurant.manager_id == staff.manager_id if staff.manager_id else Restaurant.manager_id == staff.id)
@@ -222,10 +235,13 @@ def restaurant_for_staff(staff: User, db: Session) -> Restaurant:
 
 
 def razorpay_request(method: str, path: str, body: dict | None = None) -> dict:
+    """Call the Razorpay API for reservation payments."""
     return razorpay.api_request(method, path, body)
 
 
 class ReservationPaymentVerification(BaseModel):
+    """Razorpay checkout result to verify for a reservation payment."""
+
     razorpay_order_id: str = Field(min_length=8, max_length=80)
     razorpay_payment_id: str = Field(min_length=8, max_length=80)
     razorpay_signature: str = Field(min_length=32, max_length=256)
@@ -319,6 +335,7 @@ def online_payment_total(item: Reservation) -> Decimal:
 
 
 def checkout_payload(item: Reservation, restaurant: Restaurant | None, order_id: str, minor_units: int) -> dict:
+    """Build the Razorpay checkout options for a reservation payment."""
     includes_preorder = item.preorder_payment_method == PaymentMethod.RAZORPAY
     restaurant_name = restaurant.name if restaurant else "Restaurant"
     return {
@@ -366,6 +383,7 @@ def replay_booking(db: Session, customer: User, key: str | None, payload: "Reser
 
 
 def is_table_overlap_violation(exc: IntegrityError) -> bool:
+    """Return whether a database error is the table double-booking exclusion constraint."""
     return "ex_reservation_tables_no_overlap" in str(getattr(exc, "orig", exc))
 
 
@@ -540,11 +558,13 @@ def order_code_prefix(value: str) -> str | None:
 
 
 def overlapping(db: Session, table_id: uuid.UUID, day: date, start: time, end: time) -> bool:
+    """Return whether a table is already booked for an overlapping time."""
     table = db.get(DiningTable, table_id)
     return table is not None and table_statuses(db, [table], day, start, end)[table_id] != "available"
 
 
 def within_operating_hours(db: Session, restaurant_id: uuid.UUID, day: date, start: time, end: time) -> bool:
+    """Return whether a time range falls within the restaurant's opening hours on that day."""
     starts = start.hour * 60 + start.minute
     ends = end.hour * 60 + end.minute
     if ends < starts:
@@ -571,6 +591,7 @@ def suitable_table_groups(
     lock: bool = False,
     duration_minutes: int = 90,
 ) -> list[tuple[DiningTable, ...]]:
+    """Return free tables or adjacent table groups that seat the party for the slot, optionally locked."""
     end = (datetime.combine(day, start) + timedelta(minutes=duration_minutes)).time()
 
     query = (
@@ -602,6 +623,7 @@ def suitable_table_groups(
 
 
 def table_group_data(group: tuple[DiningTable, ...], duration_minutes: int = 90) -> dict:
+    """Serialise a table group as one bookable option."""
     floor_names = list(dict.fromkeys(table.floor.floor_name for table in group))
     table_types = [getattr(table.table_type, "value", table.table_type) for table in group]
     fee_quote = reservation_fee_quote(group, duration_minutes)
@@ -690,6 +712,7 @@ def availability(
     db: Session = Depends(get_db),
     duration_minutes: Annotated[int, Query(ge=30, le=720)] = 90,
 ) -> dict:
+    """Return the bookable tables and table groups for a slot."""
     try:
         ReservationCreate.local_booking_slot(start_time)
     except ValueError as exc:
@@ -836,94 +859,6 @@ def reservation_time_slots(
     }
 
 
-def select_preorder_offers(
-    db: Session, restaurant_id: uuid.UUID, priced_variants: list, customer_id: uuid.UUID
-) -> CartOfferPricing:
-    """Select the winning offer for each preorder line, matching cart checkout."""
-    candidates = (
-        db.query(FoodOrderOffer)
-        .filter(
-            FoodOrderOffer.restaurant_id == restaurant_id,
-            FoodOrderOffer.application_mode == OfferApplicationMode.AUTOMATIC,
-            FoodOrderOffer.is_active.is_(True),
-        )
-        .order_by(FoodOrderOffer.id)
-        .all()
-    )
-    pricing = CartOfferPricing()
-    line_totals = {
-        variant.id: (Decimal(str(variant.price)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) * quantity).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
-        for variant, quantity in priced_variants
-    }
-    now = datetime.now(timezone.utc)
-    for offer in candidates:
-        eligible_lines = {
-            variant.id: line_totals[variant.id]
-            for variant, _ in priced_variants
-            if offer.applicability == OfferApplicability.RESTAURANT
-            or (offer.applicability == OfferApplicability.ITEMS and str(variant.food_id) in offer.eligible_food_ids)
-            or (
-                offer.applicability == OfferApplicability.CATEGORIES
-                and str(variant.food.category_id) in offer.eligible_category_ids
-            )
-        }
-        base = sum(eligible_lines.values(), Decimal("0.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if (
-            offer.starts_at
-            and (offer.starts_at.replace(tzinfo=timezone.utc) if offer.starts_at.tzinfo is None else offer.starts_at)
-            > now
-        ):
-            continue
-        if (
-            offer.ends_at
-            and (offer.ends_at.replace(tzinfo=timezone.utc) if offer.ends_at.tzinfo is None else offer.ends_at) < now
-        ):
-            continue
-        if offer.max_uses is not None and offer.uses >= offer.max_uses:
-            continue
-        if offer.per_customer_limit is not None:
-            redeemed = (
-                db.query(OfferRedemption.id)
-                .filter(
-                    OfferRedemption.offer_id == offer.id,
-                    OfferRedemption.customer_id == customer_id,
-                    OfferRedemption.status == OfferRedemptionStatus.APPLIED,
-                )
-                .count()
-            )
-            held_reservations = (
-                db.query(Reservation.id)
-                .filter(
-                    Reservation.preorder_offer_id == offer.id,
-                    Reservation.user_id == customer_id,
-                    Reservation.status.in_(BLOCKING_RESERVATION_STATUSES),
-                )
-                .count()
-            )
-            if redeemed + held_reservations >= offer.per_customer_limit:
-                continue
-        if base <= 0 or base < Decimal(str(offer.minimum_subtotal)):
-            continue
-        if offer.discount_type == OfferDiscountType.PERCENTAGE:
-            discount = base * Decimal(str(offer.discount_percent)) / Decimal("100")
-            if offer.max_discount is not None:
-                discount = min(discount, Decimal(str(offer.max_discount)))
-        else:
-            discount = Decimal(str(offer.discount_percent))
-        discount = min(discount, base).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        for variant_id, amount in allocate_discount(discount, eligible_lines).items():
-            previous = pricing.line_offers.get(variant_id)
-            if amount > 0 and (previous is None or amount > previous[1]):
-                pricing.line_offers[variant_id] = (offer, amount)
-    pricing.eligible_subtotal = sum(
-        (line_totals[key] for key in pricing.line_offers),
-        Decimal("0.00"),
-    )
-    return pricing
-
-
 @customer_router.post("", status_code=status.HTTP_201_CREATED)
 def create_reservation(
     payload: ReservationCreate,
@@ -933,6 +868,7 @@ def create_reservation(
     db: Session = Depends(get_db),
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", pattern=IDEMPOTENCY_KEY_PATTERN)] = None,
 ) -> dict:
+    """Create a reservation; requests repeated with the same idempotency key return the first result."""
     replayed = replay_booking(db, customer, idempotency_key, payload)
     if replayed is not None:
         response.status_code = status.HTTP_200_OK
@@ -981,7 +917,6 @@ def create_reservation(
     preorder_discount = Decimal("0.00")
     preorder_offer = None
     preorder_offer_code = None
-    preorder_priced_variants = []
     if payload.preorder_items:
         variant_ids = [entry.variant_id for entry in payload.preorder_items]
         if len(set(variant_ids)) != len(variant_ids):
@@ -1008,7 +943,6 @@ def create_reservation(
         for entry in payload.preorder_items:
             variant = variants_by_id[entry.variant_id]
             food = variant.food
-            preorder_priced_variants.append((variant, entry.quantity))
             unit_price = Decimal(variant.price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             line_total = (unit_price * entry.quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             preorder_subtotal += line_total
@@ -1143,37 +1077,6 @@ def create_reservation(
                 entry["discount_amount"] = float(amount)
                 entry["discounted_line_total"] = float(Decimal(str(entry["line_total"])) - amount)
         preorder_offer_code = preorder_offer.code
-    elif preorder_priced_variants:
-        pricing = select_preorder_offers(db, restaurant.id, preorder_priced_variants, customer.id)
-        preorder_discount = pricing.discount_amount
-        winning_offers = pricing.offers
-        if len(winning_offers) == 1:
-            preorder_offer = winning_offers[0]
-            preorder_offer_code = preorder_offer.code
-        elif winning_offers:
-            preorder_offer = max(
-                winning_offers,
-                key=lambda offer: sum(
-                    amount
-                    for winning_offer, amount in pricing.line_offers.values()
-                    if str(winning_offer.id) == str(offer.id)
-                ),
-            )
-            preorder_offer_code = "Automatic offers"
-        else:
-            preorder_offer_code = None
-        if preorder_offer:
-            preorder_offer_code = preorder_offer_code or preorder_offer.code
-        for entry in preorder_snapshot:
-            discount_entry = pricing.item_discounts.get(entry["variant_id"])
-            if discount_entry:
-                entry["applied_offer"] = discount_entry["applied_offer"]
-                entry["discount_amount"] = discount_entry["discount_amount"]
-                entry["discounted_line_total"] = float(
-                    Decimal(str(entry["line_total"])) - Decimal(str(discount_entry["discount_amount"]))
-                )
-        for offer in winning_offers:
-            offer.uses += 1
     preorder_taxable_total = (preorder_subtotal - preorder_discount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     preorder_tax_percent = Decimal(settings.order_tax_percent).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     preorder_tax_amount = (preorder_taxable_total * preorder_tax_percent / Decimal("100")).quantize(
@@ -1462,6 +1365,7 @@ def my_reservations(
         "created-newest", pattern="^(created-newest|created-oldest|date-oldest|date-newest|fee-low|fee-high)$"
     ),
 ):
+    """List the customer's reservations with search, status filter and pagination."""
     query = db.query(Reservation).filter(Reservation.user_id == customer.id)
     if not isinstance(page, int):
         items = query.order_by(Reservation.reservation_date.desc(), Reservation.start_time.desc()).all()
@@ -1523,6 +1427,7 @@ def reservation_booking_eligibility(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Report whether the customer can book now or is in a no-show cooldown."""
     retry_at = no_show_cooldown_until(db, customer.id)
     if retry_at and retry_at > datetime.now(timezone.utc):
         return {"can_reserve": False, "retry_at": retry_at.isoformat()}
@@ -1533,6 +1438,7 @@ def reservation_booking_eligibility(
 def get_my_reservation(
     reservation_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one of the customer's reservations."""
     item = db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
     if item is None:
         raise HTTPException(status_code=404, detail="Reservation not found.")
@@ -1595,6 +1501,7 @@ def verify_reservation_payment(
 ) -> dict:
     # Read without a lock: the decisive checks repeat under a row lock after the
     # provider call, so no lock is held while talking to Razorpay.
+    """Verify a Razorpay payment for a held reservation and confirm it."""
     item = db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
     if item is None:
         raise HTTPException(status_code=404, detail="Reservation not found.")
@@ -1688,6 +1595,7 @@ def cancel_reservation(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Cancel the customer's reservation and refund according to the cancellation rules."""
     item = (
         db.query(Reservation)
         .filter(Reservation.id == reservation_id, Reservation.user_id == customer.id)
@@ -1723,6 +1631,7 @@ def manager_calendar_summary(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return per-day reservation and order counts for the manager's calendar."""
     if end_date < start_date or (end_date - start_date).days > 40:
         raise HTTPException(status_code=422, detail="Choose a calendar range of up to 41 days.")
     restaurant = restaurant_for_staff(manager, db)
@@ -1828,6 +1737,7 @@ def manager_calendar_activities(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return a day's reservations and orders for the manager's calendar."""
     from app.routers.commerce.orders import serialize as serialize_order
 
     restaurant = restaurant_for_staff(manager, db)
@@ -2018,6 +1928,7 @@ def manager_calendar_activities(
 def manager_reservations(
     day: date | None = None, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> list[dict]:
+    """List the manager's reservations for a day."""
     restaurant = restaurant_for_staff(manager, db)
     query = db.query(Reservation).filter(Reservation.restaurant_id == restaurant.id)
     if day:
@@ -2030,6 +1941,7 @@ def manager_reservations(
 def manager_reservation_detail(
     reservation_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one reservation at the manager's restaurant."""
     restaurant = restaurant_for_staff(manager, db)
     item = (
         db.query(Reservation)
@@ -2049,6 +1961,7 @@ def manager_update_reservation_status(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Change a reservation's status (seat, complete, no-show and so on) as a manager."""
     restaurant = restaurant_for_staff(manager, db)
     item = (
         db.query(Reservation)
@@ -2128,6 +2041,7 @@ def manager_add_preorder_items(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Add pre-order items to a reservation as a manager."""
     restaurant = restaurant_for_staff(manager, db)
     item = (
         db.query(Reservation)
@@ -2193,6 +2107,7 @@ def manager_confirm_payment(
     db: Session = Depends(get_db),
     background_tasks: BackgroundTasks = None,
 ) -> dict:
+    """Confirm a pay-at-desk reservation fee as received."""
     restaurant = restaurant_for_staff(manager, db)
     item = (
         db.query(Reservation)
@@ -2221,6 +2136,7 @@ def manager_confirm_payment(
 def manager_confirm_preorder_payment(
     reservation_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Confirm a pay-at-desk pre-order payment as received."""
     restaurant = restaurant_for_staff(manager, db)
     item = (
         db.query(Reservation)
@@ -2294,6 +2210,7 @@ def manager_cancel_reservation(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Cancel a reservation as a manager, with a reason, and refund the customer."""
     restaurant = restaurant_for_staff(manager, db)
     item = (
         db.query(Reservation)
@@ -2423,6 +2340,7 @@ def reservation_timeline(db: Session, item: Reservation, *, for_staff: bool) -> 
 def my_reservation_timeline(
     reservation_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Return the status history of the customer's reservation."""
     item = db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
     if item is None:
         raise HTTPException(status_code=404, detail="Reservation not found.")
@@ -2437,6 +2355,7 @@ def my_reservation_timeline(
 def manager_reservation_timeline(
     reservation_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Return the status history of a reservation at the manager's restaurant."""
     restaurant = restaurant_for_staff(manager, db)
     item = (
         db.query(Reservation)
@@ -2453,6 +2372,8 @@ def manager_reservation_timeline(
 
 
 class ManagerSeatingAssignment(BaseModel):
+    """Request body for assigning specific tables to a reservation."""
+
     table_ids: list[uuid.UUID] = Field(min_length=1, max_length=6)
 
     @model_validator(mode="after")
@@ -2567,6 +2488,7 @@ def manager_assign_seating(
 
 @chef_router.get("/upcoming")
 def chef_upcoming(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> list[dict]:
+    """List upcoming reservations at the chef's restaurant."""
     restaurant = restaurant_for_staff(chef, db)
     today = datetime.now(RESTAURANT_TIMEZONE).date()
     items = (

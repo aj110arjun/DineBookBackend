@@ -1,3 +1,5 @@
+"""Admin sign-in, session, password change and sign-out."""
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -19,12 +21,15 @@ router = APIRouter(
 
 
 class AdminLoginRequest(BaseModel):
+    """Request body for administrator sign-in."""
+
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
 
 @router.post("/login", response_model=dict)
 def login_admin(payload: AdminLoginRequest, response: Response, db: Session = Depends(get_db)) -> dict:
+    """Sign in an administrator and set the session cookie."""
     email = str(payload.email).strip().lower()
 
     admin = (
@@ -73,6 +78,7 @@ def login_admin(payload: AdminLoginRequest, response: Response, db: Session = De
 
 @router.get("/me", response_model=AdminDetails)
 def get_current_admin(admin: User = Depends(current_admin)):
+    """Return the signed-in administrator."""
     return admin
 
 
@@ -83,11 +89,13 @@ def change_admin_password(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
+    """Change the administrator's password and refresh the session cookie."""
     return change_password(payload, response, admin, db)
 
 
 @router.post("/logout")
 def logout_admin(response: Response) -> dict[str, str]:
+    """Sign out the administrator by clearing the session cookie."""
     response.delete_cookie(
         key=ACCESS_COOKIE,
         path="/",

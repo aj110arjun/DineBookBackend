@@ -1,3 +1,5 @@
+"""Review models: reviews, flags, manager replies and moderation history."""
+
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -10,10 +12,13 @@ from app.db.database import Base
 
 
 def now_utc() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 class ReviewStatus(str, Enum):
+    """Moderation status of a review."""
+
     PUBLISHED = "PUBLISHED"
     HIDDEN = "HIDDEN"
     REMOVED = "REMOVED"
@@ -21,12 +26,16 @@ class ReviewStatus(str, Enum):
 
 
 class ReviewFlagStatus(str, Enum):
+    """Review status of a flag raised against a review."""
+
     PENDING = "PENDING"
     RESOLVED = "RESOLVED"
     DISMISSED = "DISMISSED"
 
 
 class ReviewModerationAction(str, Enum):
+    """Action an administrator took when moderating a review."""
+
     APPROVE = "APPROVE"
     REJECT = "REJECT"
     HIDE = "HIDE"
@@ -36,6 +45,8 @@ class ReviewModerationAction(str, Enum):
 
 
 class Review(Base):
+    """A customer's rating and comment for a restaurant, food or order."""
+
     __tablename__ = "reviews"
     __table_args__ = (
         Index(
@@ -73,6 +84,8 @@ class Review(Base):
 
 
 class ReviewFlag(Base):
+    """A report that a review breaks the guidelines, raised by a customer or manager."""
+
     __tablename__ = "review_flags"
     __table_args__ = (
         CheckConstraint(
@@ -117,6 +130,8 @@ class ReviewFlag(Base):
 
 
 class ReviewReply(Base):
+    """A manager's public reply to a review."""
+
     __tablename__ = "review_replies"
     __table_args__ = (UniqueConstraint("review_id", name="uq_review_replies_review_id"),)
 
@@ -138,6 +153,8 @@ class ReviewReply(Base):
 
 
 class ReviewModerationEvent(Base):
+    """Audit record of one admin moderation action on a review."""
+
     __tablename__ = "review_moderation_events"
     __table_args__ = (Index("ix_review_moderation_events_review_created", "review_id", "created_at"),)
 

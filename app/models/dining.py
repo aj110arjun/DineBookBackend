@@ -1,3 +1,5 @@
+"""Floors, zones and dining tables that make up a restaurant's seating layout."""
+
 import uuid
 import enum
 from datetime import datetime, timezone
@@ -26,12 +28,16 @@ from app.db.database import Base
 
 
 class DiningTableType(str, enum.Enum):
+    """Shape or category of a dining table."""
+
     ROUND = "round"
     SQUARE = "square"
     RECTANGLE = "rectangle"
 
 
 class RestaurantFloor(Base):
+    """A floor of a restaurant that contains zones and tables."""
+
     __tablename__ = "restaurant_floors"
     __table_args__ = (
         UniqueConstraint("restaurant_id", "floor_number", name="uq_floors_restaurant_number"),
@@ -67,6 +73,8 @@ Floor = RestaurantFloor
 
 
 class FloorZone(Base):
+    """A named area within a floor, used to group tables."""
+
     __tablename__ = "floor_zones"
     __table_args__ = (
         UniqueConstraint("id", "floor_id", name="uq_floor_zones_id_floor"),
@@ -82,6 +90,8 @@ class FloorZone(Base):
 
 
 class DiningTable(Base):
+    """A bookable dining table with its capacity, grid position and floor."""
+
     __tablename__ = "dining_tables"
     __table_args__ = (
         CheckConstraint("extra_hour_fee >= 0 AND extra_hour_fee <= 100000", name="ck_dining_tables_extra_hour_fee"),

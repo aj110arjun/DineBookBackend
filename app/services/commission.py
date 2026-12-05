@@ -19,6 +19,7 @@ CENT = Decimal("0.01")
 
 
 def money(value) -> Decimal:
+    """Round a value to two decimal places as money."""
     return Decimal(value or 0).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
@@ -44,6 +45,7 @@ def settings_row(db: Session) -> PlatformRevenueSettings:
 
 
 def recipient_admin(db: Session) -> User | None:
+    """Return the active administrator who receives platform commission."""
     return (
         db.query(User)
         .filter(User.role == UserRole.ADMIN, User.is_active.is_(True))
@@ -53,6 +55,7 @@ def recipient_admin(db: Session) -> User | None:
 
 
 def locked_wallets(db: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, WalletAccount]:
+    """Lock and return the wallet accounts of ``user_ids`` in a fixed order, creating any that are missing."""
     db.flush()
     ids = sorted(set(user_ids), key=str)
     # Serialize creation of missing accounts as well as balance updates.
@@ -78,6 +81,7 @@ def locked_wallets(db: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, Wa
 
 
 def record_wallet_entry(db: Session, account: WalletAccount, amount: Decimal, description: str, reference: str) -> None:
+    """Apply an amount to a wallet balance and write the matching ledger entry."""
     amount = money(amount)
     if amount == 0:
         return

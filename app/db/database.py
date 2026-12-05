@@ -20,6 +20,8 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 class Base(DeclarativeBase):
+    """Declarative base class shared by every SQLAlchemy model."""
+
     pass
 
 

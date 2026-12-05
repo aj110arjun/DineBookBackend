@@ -1,3 +1,5 @@
+"""Manager dashboard endpoint."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -19,4 +21,5 @@ def manager_dashboard(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> DashboardResponse:
+    """Return the manager dashboard for the selected period."""
     return dashboard(db, get_manager_restaurant(manager, db), manager, params)

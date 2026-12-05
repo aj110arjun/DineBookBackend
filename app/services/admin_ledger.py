@@ -17,6 +17,8 @@ AMOUNTS = ("gross", "refunds", "generated", "reversed", "collected", "collection
 
 
 def financial_entries():
+    """Return a union of every platform ledger movement as dated entries."""
+
     def event(record, at, kind, source, reference, **amounts):
         return [
             record.label("record_id"),
@@ -80,6 +82,7 @@ def financial_entries():
 
 
 def ledger_report(db, params, *, export=False, now=None):
+    """Build the admin platform ledger report for the period."""
     events = financial_entries()
     low, high = utc_bounds(params.start_date, params.end_date)
     opening = money(db.query(func.sum(events.c.net)).filter(events.c.at < low).scalar())

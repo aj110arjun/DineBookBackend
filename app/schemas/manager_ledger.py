@@ -1,3 +1,5 @@
+"""Query and response schemas for the manager restaurant ledger."""
+
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
@@ -9,6 +11,8 @@ from app.services.table_availability import RESTAURANT_TIMEZONE
 
 
 class LedgerQuery(BaseModel):
+    """Query parameters for the restaurant ledger period and page."""
+
     model_config = ConfigDict(extra="forbid")
     start_date: date | None = None
     end_date: date | None = None
@@ -30,10 +34,14 @@ class LedgerQuery(BaseModel):
 
 
 class LedgerExportQuery(LedgerQuery):
+    """Query parameters for exporting the restaurant ledger."""
+
     format: Literal["pdf", "xlsx", "csv"]
 
 
 class LedgerEntry(BaseModel):
+    """One entry in the restaurant ledger."""
+
     id: str
     occurred_at: datetime
     kind: LedgerEntryType
@@ -47,6 +55,8 @@ class LedgerEntry(BaseModel):
 
 
 class LedgerSummary(BaseModel):
+    """Totals for the restaurant ledger period."""
+
     opening_balance: Decimal
     collected: Decimal
     refunded: Decimal
@@ -56,6 +66,8 @@ class LedgerSummary(BaseModel):
 
 
 class LedgerReport(BaseModel):
+    """The restaurant ledger report for a period."""
+
     restaurant_name: str
     start_date: date
     end_date: date

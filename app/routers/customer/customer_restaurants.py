@@ -1,3 +1,5 @@
+"""Public restaurant discovery: listing, nearby search, details and menus."""
+
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -18,6 +20,8 @@ router = APIRouter(prefix="/api/customer/restaurants", tags=["customer restauran
 
 
 class NearbyRestaurantSearch(BaseModel):
+    """Query parameters for searching restaurants near a location."""
+
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     search: str | None = Field(default=None, max_length=100)
@@ -63,6 +67,7 @@ def get_customer_restaurant_menu(
     category_id: uuid.UUID | None = None,
     sort: str = Query("name", pattern="^(name|name-desc|price-low|price-high)$"),
 ):
+    """Return a page of a restaurant's menu, or the full menu for pre-ordering."""
     if isinstance(page, int):
         return menu_page(
             db,
@@ -143,6 +148,7 @@ def list_customer_restaurants(
     longitude: float | None = Query(default=None, ge=-180, le=180),
     db: Session = Depends(get_db),
 ) -> dict | list[dict]:
+    """List approved restaurants with search, cuisine, location and distance filters, sorting and pagination."""
     if (latitude is None) != (longitude is None):
         raise HTTPException(status_code=422, detail="Latitude and longitude must be provided together.")
     if sort == "distance" and latitude is None:
@@ -311,6 +317,7 @@ def list_nearby_customer_restaurants(
 
 @router.get("/{restaurant_id}", response_model=dict)
 def get_customer_restaurant(restaurant_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
+    """Return an approved restaurant's public details."""
     restaurant = (
         db.query(Restaurant)
         .filter(

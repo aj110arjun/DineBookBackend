@@ -30,6 +30,7 @@ def list_campaigns(
     page: int = Query(1, ge=1),
     page_size: int = Query(12, ge=1, le=50),
 ) -> dict:
+    """List campaigns visible to customers, optionally filtered by status and restaurant."""
     return campaigns.list_visible_campaigns(
         db, state=status, restaurant_id=restaurant_id, page=page, page_size=page_size
     )
@@ -37,6 +38,7 @@ def list_campaigns(
 
 @public_router.get("/{campaign_id}", response_model=CampaignDetail)
 def get_campaign(campaign_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
+    """Return one campaign visible to customers."""
     return campaigns.get_visible_campaign(db, campaign_id)
 
 
@@ -46,6 +48,7 @@ def quote_campaign(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Price a booking with a campaign and return the discount and totals."""
     return campaigns.quote_campaign(
         db,
         customer,

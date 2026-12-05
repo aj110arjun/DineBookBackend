@@ -1,3 +1,5 @@
+"""Create notifications and realtime events for order, reservation and wallet changes."""
+
 import uuid
 from urllib.parse import urlsplit
 
@@ -237,6 +239,7 @@ def _status_text(table: dict, status: str, noun: str) -> tuple[str, str, str]:
 
 
 def notify_order_status(db: Session, order, previous_status: str | None = None) -> None:
+    """Notify the customer and staff about an order status change."""
     restaurant = db.query(Restaurant).filter_by(id=order.restaurant_id).first()
     customer = db.query(User).filter_by(id=order.customer_id).first()
     status = status_value(order.status)
@@ -279,6 +282,7 @@ def notify_order_status(db: Session, order, previous_status: str | None = None) 
 
 
 def notify_reservation_status(db: Session, reservation) -> None:
+    """Notify the customer and staff about a reservation status change."""
     status = status_value(reservation.status)
     code = customer_reference(reservation, db)
     title, customer_message, staff_message = _status_text(RESERVATION_STATUS_TEXT, status, "Reservation")
@@ -319,6 +323,7 @@ def notify_wallet_transaction(
     db: Session,
     transaction: WalletTransaction,
 ) -> None:
+    """Notify a user about a wallet credit or debit."""
     recipient = db.query(User).filter(User.id == transaction.user_id).first()
 
     if recipient is None:

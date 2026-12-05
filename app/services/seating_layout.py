@@ -85,6 +85,7 @@ class SeatingTable:
 
     @property
     def has_position(self) -> bool:
+        """Return whether the table has a valid grid position."""
         return valid_position(self.grid_row, self.grid_col)
 
 
@@ -104,6 +105,7 @@ class CombinationPolicy:
     joinable_shapes: frozenset[str] = frozenset({"square", "rectangle"})
 
     def can_join(self, first: SeatingTable, second: SeatingTable) -> bool:
+        """Return whether two tables may be joined for one party."""
         if first.floor_id != second.floor_id:
             return False
         if self.same_zone_only and first.zone_id != second.zone_id:
@@ -123,6 +125,7 @@ class Recommendation:
 
     @property
     def table_count(self) -> int:
+        """Return how many tables the recommendation uses."""
         return len(self.table_ids)
 
 
@@ -177,13 +180,16 @@ class FloorMatrix:
     # ------------------------------------------------------------ queries
     @property
     def row_count(self) -> int:
+        """Return the number of rows in the floor grid."""
         return len(self.cells)
 
     @property
     def col_count(self) -> int:
+        """Return the number of columns in the floor grid."""
         return max((len(row) for row in self.cells), default=0)
 
     def in_bounds(self, row: int, col: int) -> bool:
+        """Return whether a cell lies inside the grid."""
         return 0 <= row < self.row_count and 0 <= col < self.col_count
 
     def table_at(self, row: int, col: int) -> TableId | None:
@@ -197,6 +203,7 @@ class FloorMatrix:
         return self.positions.get(table_id)
 
     def is_free(self, row: int, col: int) -> bool:
+        """Return whether a cell is inside the grid and has no table."""
         return valid_position(row, col) and self.table_at(row, col) is None
 
     def neighbor_positions(self, row: int, col: int, *, diagonal: bool = False) -> list[Position]:

@@ -1,3 +1,5 @@
+"""Customer account settings endpoints."""
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,7 @@ router = APIRouter(prefix="/api/customer/settings", tags=["customer settings"])
 
 @router.get("", response_model=CustomerSettingsResponse)
 def get_settings(customer: User = Depends(current_customer), db: Session = Depends(get_db)):
+    """Return the customer's settings."""
     return settings_response(db, customer)
 
 
@@ -19,6 +22,7 @@ def get_settings(customer: User = Depends(current_customer), db: Session = Depen
 def patch_notifications(
     payload: NotificationSettingsUpdate, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ):
+    """Update the customer's notification settings."""
     return settings_response(db, customer, section="notifications", changes=payload.model_dump(exclude_unset=True))
 
 
@@ -26,4 +30,5 @@ def patch_notifications(
 def patch_general(
     payload: GeneralSettingsUpdate, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ):
+    """Update the customer's general settings (theme, language, date and time formats)."""
     return settings_response(db, customer, section="general", changes=payload.model_dump(exclude_unset=True))

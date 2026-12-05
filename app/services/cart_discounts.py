@@ -7,6 +7,7 @@ CENT = Decimal("0.01")
 
 
 def offer_snapshot(offer) -> dict:
+    """Return a JSON-safe snapshot of an offer as stored on order items."""
     return {
         "id": str(offer.id),
         "code": offer.code,
@@ -31,6 +32,7 @@ def allocate_discount(discount: Decimal, subtotals: dict) -> dict:
 
 
 def applied_offer_totals(items: list, legacy_id=None, legacy_code=None, legacy_discount=0) -> list[dict]:
+    """Group per-item discounts by offer; the ``legacy_*`` arguments cover orders stored before item-level discounts."""
     grouped = {}
     for item in items or []:
         offer = item.get("applied_offer")
@@ -49,6 +51,8 @@ def applied_offer_totals(items: list, legacy_id=None, legacy_code=None, legacy_d
 
 @dataclass
 class CartOfferPricing:
+    """The winning discount for each cart line, with totals and the reason a coupon did not apply."""
+
     line_offers: dict = field(default_factory=dict)
     eligible_subtotal: Decimal = Decimal("0.00")
     reason: str | None = None
@@ -56,19 +60,23 @@ class CartOfferPricing:
 
     @property
     def offers(self):
+        """Return the distinct offers that won at least one cart line."""
         unique = {str(offer.id): offer for offer, _ in self.line_offers.values()}
         return [unique[key] for key in sorted(unique)]
 
     @property
     def discount_amount(self):
+        """Return the total discount across all cart lines."""
         return sum((amount for _, amount in self.line_offers.values()), Decimal("0.00"))
 
     @property
     def applied_offers(self):
+        """Return the discount totals per applied offer."""
         return applied_offer_totals(list(self.item_discounts.values()))
 
     @property
     def offer(self):
+        """Return the coupon that was checked, or the offer giving the largest discount."""
         if self.checked_offer is not None:
             return self.checked_offer
         totals = {item["id"]: item["discount_amount"] for item in self.applied_offers}
@@ -76,20 +84,24 @@ class CartOfferPricing:
 
     @property
     def offer_id(self):
+        """Return the id of the single applied offer, or ``None``."""
         return self.offers[0].id if len(self.offers) == 1 else None
 
     @property
     def offer_code(self):
-        return self.offers[0].code if len(self.offers) == 1 else "Automatic offers" if self.offers else None
+        """Return the code of the applied offer, or ``None``."""
+        return self.offers[0].code if self.offers else None
 
     @property
     def item_discounts(self):
+        """Return each discounted line's offer snapshot and discount, keyed by variant id."""
         return {
             str(key): {"applied_offer": offer_snapshot(offer), "discount_amount": float(amount)}
             for key, (offer, amount) in self.line_offers.items()
         }
 
     def apply(self, items: list) -> list:
+        """Return order item snapshots with each line's offer and discounted total added."""
         discounts = self.item_discounts
         return [
             {

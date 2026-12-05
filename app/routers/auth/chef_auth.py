@@ -1,3 +1,5 @@
+"""Chef sign-in, first-login password change, session, menu and sign-out."""
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy.orm import Session, selectinload
@@ -17,11 +19,15 @@ session_router = APIRouter(tags=["chef sessions"])
 
 
 class ChefLoginRequest(BaseModel):
+    """Request body for chef sign-in."""
+
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
 
 class ChefChangePasswordRequest(BaseModel):
+    """Request body for a chef password change, with confirmation check."""
+
     model_config = ConfigDict(extra="forbid")
 
     password: str = Field(min_length=8, max_length=128)
@@ -38,6 +44,7 @@ class ChefChangePasswordRequest(BaseModel):
 
 
 def chef_profile(chef: User, db: Session | None = None) -> dict:
+    """Return the chef's profile together with their restaurant."""
     restaurant = None
     if db is not None and chef.manager_id is not None:
         restaurant = db.query(Restaurant.name).filter(Restaurant.manager_id == chef.manager_id).scalar()
@@ -60,6 +67,7 @@ def login_chef(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict:
+    """Sign in a chef, set the session cookie and report whether a password change is required."""
     email = str(payload.email).strip().lower()
     chef = db.query(User).filter(User.email == email, User.role == UserRole.CHEF).with_for_update().first()
 
@@ -122,6 +130,7 @@ def change_chef_password(
     chef: User = Depends(current_chef),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Change a chef's password; the current password is required except on the first sign-in."""
     if not chef.must_change_password and (
         not payload.current_password or not verify_secret(payload.current_password, chef.password_hash)
     ):
@@ -134,11 +143,13 @@ def change_chef_password(
 
 @session_router.get("/api/chef/me", response_model=dict)
 def get_current_chef(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> dict:
+    """Return the signed-in chef's profile."""
     return chef_profile(chef, db)
 
 
 @session_router.get("/api/chef/menu", response_model=list[dict])
 def get_chef_menu(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> list[dict]:
+    """Return the menu of the chef's restaurant."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == chef.manager_id).first()
     if restaurant is None:
         return []
@@ -190,6 +201,7 @@ def get_chef_menu(chef: User = Depends(current_chef), db: Session = Depends(get_
 
 @router.post("/logout", response_model=dict)
 def logout_chef(response: Response) -> dict[str, str]:
+    """Sign out the chef by clearing the session cookie."""
     response.delete_cookie(
         key=ACCESS_COOKIE,
         path="/",

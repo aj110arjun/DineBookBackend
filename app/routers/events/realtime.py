@@ -1,3 +1,5 @@
+"""Server-sent event stream that pushes realtime changes to signed-in users."""
+
 import asyncio
 import json
 import logging
@@ -99,6 +101,7 @@ async def event_stream(
     request: Request,
     after: int | None = None,
 ) -> StreamingResponse:
+    """Stream realtime events for the signed-in user and their restaurant, resuming after the ``after`` cursor."""
     user_id, restaurant_id = await asyncio.to_thread(_authorize_stream, request)
 
     last_event_header = request.headers.get("last-event-id")

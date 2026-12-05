@@ -27,6 +27,7 @@ PREORDER_ORDER_NAMESPACE = uuid.UUID("89dd0385-bbad-4aeb-b600-bf4377641e10")
 
 
 def payment_source(db: Session, restaurant_id: uuid.UUID, reference: str) -> tuple[str, uuid.UUID]:
+    """Return the payment source and record id behind a wallet ledger reference."""
     parts = reference.split(":")
     if (
         len(parts) == 4
@@ -70,6 +71,7 @@ def locked_restaurant(db: Session, restaurant_id: uuid.UUID) -> Restaurant:
 def commission_record(
     db: Session, restaurant_id: uuid.UUID, source_type: str, source_id: uuid.UUID, amount: Decimal
 ) -> PlatformCommission | None:
+    """Return the commission record for a payment source, creating it if needed."""
     record = (
         db.query(PlatformCommission)
         .filter(

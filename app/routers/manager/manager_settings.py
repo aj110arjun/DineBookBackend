@@ -1,3 +1,5 @@
+"""Manager account settings endpoints."""
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -13,6 +15,7 @@ router = APIRouter(prefix="/api/manager/settings", tags=["manager settings"])
 
 @router.get("", response_model=ManagerSettingsResponse)
 def get_settings(manager: User = Depends(current_manager), db: Session = Depends(get_db)):
+    """Return the manager's settings."""
     return manager_settings_response(db, manager)
 
 
@@ -20,6 +23,7 @@ def get_settings(manager: User = Depends(current_manager), db: Session = Depends
 def patch_notifications(
     payload: ManagerNotificationSettings, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ):
+    """Update the manager's notification settings."""
     return manager_settings_response(
         db, manager, section="notifications", changes=payload.model_dump(exclude_unset=True)
     )
@@ -29,4 +33,5 @@ def patch_notifications(
 def patch_general(
     payload: GeneralSettingsUpdate, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ):
+    """Update the manager's general settings (theme, language, date and time formats)."""
     return manager_settings_response(db, manager, section="general", changes=payload.model_dump(exclude_unset=True))

@@ -1,3 +1,5 @@
+"""Platform commission settings, commission records and payouts."""
+
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -10,6 +12,8 @@ from app.db.database import Base
 
 
 class PlatformRevenueSettings(Base):
+    """Platform-wide commission percentage (a single row)."""
+
     __tablename__ = "platform_revenue_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
@@ -23,6 +27,8 @@ class PlatformRevenueSettings(Base):
 
 
 class PlatformCommission(Base):
+    """Commission owed to the platform for one paid reservation or order."""
+
     __tablename__ = "platform_commissions"
     __table_args__ = (
         UniqueConstraint("source_type", "source_id", name="uq_platform_commissions_source"),
@@ -57,6 +63,8 @@ class PlatformCommission(Base):
 
 
 class PlatformCommissionPayout(Base):
+    """A payment of accrued commission from a manager to the platform."""
+
     __tablename__ = "platform_commission_payouts"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

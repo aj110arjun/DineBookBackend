@@ -1,3 +1,5 @@
+"""Admin restaurant management: list, details, menu, suspend and resume."""
+
 import logging
 import uuid
 
@@ -24,6 +26,8 @@ router = APIRouter(prefix="/api/admin/restaurants", tags=["admin restaurants"])
 
 
 class SuspensionRequest(BaseModel):
+    """Request body for suspending a restaurant."""
+
     reason: str = Field(default="", max_length=500)
 
 
@@ -34,6 +38,7 @@ def suspend_restaurant(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Suspend a restaurant, record the reason and email its manager."""
     record = (
         db.query(Restaurant, User)
         .join(User, User.id == Restaurant.manager_id)
@@ -83,6 +88,7 @@ def suspend_restaurant(
 def resume_restaurant(
     restaurant_id: uuid.UUID, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Lift a restaurant's suspension."""
     restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).first()
     if not restaurant:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
@@ -120,6 +126,7 @@ def list_restaurants(
     status: str = "",
     sort: str = Query("newest", pattern="^(newest|oldest|name)$"),
 ):
+    """List restaurants with search, cuisine and status filters and pagination."""
     query = (
         db.query(Restaurant, User)
         .join(User, User.id == Restaurant.manager_id)
@@ -215,6 +222,7 @@ def admin_restaurant_menu(
     availability: str = Query("ALL", pattern="^(ALL|AVAILABLE|UNAVAILABLE)$"),
     sort: str = Query("name", pattern="^(name|name-desc|price-low|price-high)$"),
 ):
+    """Return a page of a restaurant's menu for administrators."""
     return menu_page(
         db,
         restaurant_id,
@@ -234,6 +242,7 @@ def get_restaurant_details(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return a restaurant's details, owner and optionally its menu."""
     record = (
         db.query(Restaurant, User)
         .join(User, User.id == Restaurant.manager_id)

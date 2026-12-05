@@ -1,3 +1,5 @@
+"""Request and response schemas for the admin profile."""
+
 import uuid
 from datetime import datetime
 
@@ -12,6 +14,8 @@ class AdminProfileUpdate(CustomerProfileUpdate):
 
 
 class AdminDetails(BaseModel):
+    """Administrator profile fields returned by the API."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -27,4 +31,6 @@ class AdminDetails(BaseModel):
 
 
 class AdminProfileResponse(BaseModel):
+    """Response body of the admin profile endpoints."""
+
     admin: AdminDetails

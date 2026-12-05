@@ -1,3 +1,5 @@
+"""PDF invoice for a reservation and its pre-order."""
+
 from __future__ import annotations
 
 import textwrap
@@ -38,6 +40,7 @@ def build_reservation_invoice_pdf(
     due: Decimal,
     has_preorder: bool,
 ) -> bytes:
+    """Render a reservation invoice as a PDF document."""
     pages: list[list[str]] = []
 
     def start_page(continued: bool = False) -> tuple[list[str], int]:

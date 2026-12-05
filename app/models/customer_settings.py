@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 
 class CustomerSettings(Base):
+    """A customer's display and notification preferences."""
+
     __tablename__ = "customer_settings"
     __table_args__ = (
         CheckConstraint("theme IN ('light', 'dark', 'system')", name="ck_customer_settings_theme"),

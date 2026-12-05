@@ -1,3 +1,5 @@
+"""Admin review of manager registrations: list, details, document preview, approve and reject."""
+
 import uuid
 import mimetypes
 from pathlib import Path
@@ -35,6 +37,7 @@ def get_manager_requests(
     status: str = "ALL",
     sort: str = Query("newest", pattern="^(newest|oldest)$"),
 ):
+    """List manager registration requests with search, status filter and pagination."""
     query = (
         db.query(User, Restaurant)
         .join(Restaurant, Restaurant.manager_id == User.id)
@@ -110,6 +113,7 @@ def get_manager_request_details(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return one manager's registration details, restaurant and documents."""
     manager = (
         db.query(User)
         .filter(
@@ -200,6 +204,7 @@ def preview_manager_document(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> Response:
+    """Stream a manager's uploaded registration document for preview."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager_id).first()
     if restaurant is None:
         raise HTTPException(
@@ -268,6 +273,7 @@ def approve_manager(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Approve a manager registration and activate the account and restaurant."""
     manager = (
         db.query(User)
         .filter(
@@ -339,6 +345,7 @@ def reject_manager(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Reject a manager registration."""
     manager = (
         db.query(User)
         .filter(

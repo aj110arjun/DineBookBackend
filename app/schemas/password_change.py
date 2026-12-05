@@ -1,9 +1,13 @@
+"""Request body for a signed-in password change."""
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.security import validate_new_password
 
 
 class PasswordChangeRequest(BaseModel):
+    """Request body for changing a password, with confirmation check."""
+
     model_config = ConfigDict(extra="forbid")
 
     current_password: str = Field(min_length=1, max_length=128)

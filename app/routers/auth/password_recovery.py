@@ -1,3 +1,5 @@
+"""Password recovery for staff portals (manager, chef, admin) by emailed code."""
+
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -23,10 +25,14 @@ ROLE_MAP = {
 
 
 class RecoveryEmailRequest(BaseModel):
+    """Request body carrying the email address of a staff account."""
+
     email: EmailStr
 
 
 class RecoveryResetRequest(RecoveryEmailRequest):
+    """Request body for resetting a staff password with an emailed code."""
+
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     new_password: str = Field(min_length=8, max_length=128)
 
@@ -37,6 +43,7 @@ class RecoveryResetRequest(RecoveryEmailRequest):
 
 
 def send_portal_reset_email(email: str, code: str, role: str) -> None:
+    """Email a password reset code to a staff account."""
     role_name = role.capitalize()
     send_branded_email(
         to=email,
@@ -57,6 +64,7 @@ def request_portal_password_reset(
     payload: RecoveryEmailRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
+    """Send a password reset code to a staff account if it exists, without revealing whether it does."""
     role = ROLE_MAP[portal_role]
     email = str(payload.email).strip().lower()
     account = db.query(User).filter(User.email == email, User.role == role).first()
@@ -90,6 +98,7 @@ def reset_portal_password(
     payload: RecoveryResetRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
+    """Reset a staff account's password using an emailed code."""
     role = ROLE_MAP[portal_role]
     email = str(payload.email).strip().lower()
     account = db.query(User).filter(User.email == email, User.role == role).first()

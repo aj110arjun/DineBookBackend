@@ -1,3 +1,5 @@
+"""Manager profile and restaurant details endpoints."""
+
 from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy.orm import Session
 
@@ -19,6 +21,7 @@ router = APIRouter(prefix="/api/manager/profile", tags=["manager profile"])
 
 @router.get("", response_model=ManagerProfileResponse)
 def get_profile(manager: User = Depends(current_manager), db: Session = Depends(get_db)):
+    """Return the manager's profile and restaurant."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     return {
         "manager": manager,
@@ -30,6 +33,7 @@ def get_profile(manager: User = Depends(current_manager), db: Session = Depends(
 def patch_profile(
     payload: ManagerProfileUpdate, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ):
+    """Update the manager's name or phone number."""
     return customer_profile.update_profile(db, manager, payload)
 
 
@@ -37,11 +41,13 @@ def patch_profile(
 def upload_avatar(
     image: UploadFile = File(...), manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ):
+    """Upload or replace the manager's avatar."""
     return customer_profile.replace_avatar(db, manager, image, folder="manager-avatars")
 
 
 @router.delete("/avatar", response_model=ManagerDetails)
 def delete_avatar(manager: User = Depends(current_manager), db: Session = Depends(get_db)):
+    """Remove the manager's avatar."""
     return customer_profile.remove_avatar(db, manager)
 
 
@@ -49,6 +55,7 @@ def delete_avatar(manager: User = Depends(current_manager), db: Session = Depend
 def patch_restaurant(
     payload: RestaurantProfileUpdate, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ):
+    """Update the restaurant's public details."""
     return manager_profile.update_restaurant(db, manager, payload)
 
 
@@ -56,4 +63,5 @@ def patch_restaurant(
 def upload_branding(
     image: UploadFile = File(...), manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ):
+    """Upload or replace the restaurant's branding image."""
     return manager_profile.replace_branding(db, manager, image)

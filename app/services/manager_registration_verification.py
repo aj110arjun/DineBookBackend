@@ -20,6 +20,7 @@ def _token_hash(token: str) -> str:
 
 
 def issue_registration_verification(verification: EmailVerificationCode, now: datetime) -> tuple[str, datetime]:
+    """Create a registration token for a verified email and return it with its expiry."""
     token = secrets.token_urlsafe(32)
     expires_at = now + REGISTRATION_VERIFICATION_LIFETIME
     verification.code_hash = _token_hash(token)
@@ -30,6 +31,7 @@ def issue_registration_verification(verification: EmailVerificationCode, now: da
 def require_registration_verification(db: Session, email: str, token: str) -> EmailVerificationCode:
     # Keep this row locked until the application commits or rolls back. A
     # successful application deletes it in the same transaction as the account.
+    """Check that a registration token matches a verified, unexpired email and return the verification."""
     verification = (
         db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).with_for_update().first()
     )

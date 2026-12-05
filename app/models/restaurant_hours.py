@@ -1,3 +1,5 @@
+"""Weekly opening hours and date-specific exceptions."""
+
 import uuid
 
 from datetime import date, datetime, time, timezone
@@ -19,6 +21,8 @@ from app.db.database import Base
 
 
 class RestaurantHours(Base):
+    """Opening hours for one day of the week."""
+
     __tablename__ = "restaurant_hours"
 
     __table_args__ = (
@@ -84,6 +88,8 @@ class RestaurantHours(Base):
 
 
 class RestaurantHoursException(Base):
+    """Overrides opening hours for a date range (closure or special periods)."""
+
     __tablename__ = "restaurant_hours_exceptions"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

@@ -1,3 +1,5 @@
+"""Roster entry linking a chef to a restaurant."""
+
 import uuid
 from datetime import datetime, timezone
 

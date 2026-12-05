@@ -1,3 +1,5 @@
+"""Restaurant model and its approval status."""
+
 import enum
 import uuid
 
@@ -20,6 +22,8 @@ from app.db.database import Base
 
 
 class RestaurantStatus(str, enum.Enum):
+    """Approval or suspension status of a restaurant."""
+
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
@@ -28,6 +32,8 @@ class RestaurantStatus(str, enum.Enum):
 
 
 class Restaurant(Base):
+    """A restaurant owned by one manager, with its listing details and settings."""
+
     __tablename__ = "restaurants"
 
     __table_args__ = (
