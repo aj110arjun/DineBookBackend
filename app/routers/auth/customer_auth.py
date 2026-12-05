@@ -1,3 +1,5 @@
+"""Customer registration, email verification, sign-in, Google OAuth, password reset and sign-out."""
+
 import secrets
 import json
 import logging
@@ -31,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 
 class CustomerLoginRequest(BaseModel):
+    """Request body for customer sign-in."""
+
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
@@ -41,6 +45,8 @@ class CustomerLoginRequest(BaseModel):
 
 
 class CustomerEmailCodeRequest(BaseModel):
+    """Request body carrying an email address and a verification code."""
+
     email: EmailStr
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
@@ -51,6 +57,8 @@ class CustomerEmailCodeRequest(BaseModel):
 
 
 class CustomerEmailRequest(BaseModel):
+    """Request body carrying only an email address."""
+
     email: EmailStr
 
     @field_validator("email")
@@ -60,16 +68,21 @@ class CustomerEmailRequest(BaseModel):
 
 
 class CustomerPasswordResetRequest(CustomerEmailCodeRequest):
+    """Request body for resetting a password with an emailed code."""
+
     new_password: str = Field(min_length=8, max_length=128)
 
     _password_policy = field_validator("new_password")(validate_new_password)
 
 
 class CustomerPasswordChangeRequest(PasswordChangeRequest):
+    """Request body for a signed-in customer's password change."""
+
     pass
 
 
 def send_verification_email(email: str, code: str) -> None:
+    """Email a customer their account confirmation code."""
     send_branded_email(
         to=email,
         subject="Your DineBook confirmation code",
@@ -84,6 +97,7 @@ def send_verification_email(email: str, code: str) -> None:
 
 
 def issue_verification_code(db: Session, email: str) -> None:
+    """Create and store a new hashed six-digit verification code for ``email`` and return the plain code."""
     code = f"{secrets.randbelow(1_000_000):06d}"
     record = db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).first()
     if record is None:
@@ -99,6 +113,7 @@ def issue_verification_code(db: Session, email: str) -> None:
 
 
 def send_password_reset_email(email: str, code: str) -> None:
+    """Email a customer their password reset code."""
     send_branded_email(
         to=email,
         subject="Your DineBook password reset code",
@@ -114,6 +129,7 @@ def send_password_reset_email(email: str, code: str) -> None:
 
 @router.post("/forgot-password")
 def request_password_reset(payload: CustomerEmailRequest, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Send a password reset code if the account exists, without revealing whether it does."""
     email = str(payload.email).strip().lower()
     customer = db.query(User).filter(User.email == email, User.role == UserRole.CUSTOMER).first()
     # Keep the response the same whether or not the address has an account.
@@ -140,6 +156,7 @@ def request_password_reset(payload: CustomerEmailRequest, db: Session = Depends(
 
 @router.post("/reset-password")
 def reset_customer_password(payload: CustomerPasswordResetRequest, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Reset a customer's password using an emailed code."""
     email = str(payload.email).strip().lower()
     customer = db.query(User).filter(User.email == email, User.role == UserRole.CUSTOMER).first()
     verification = db.query(EmailVerificationCode).filter(EmailVerificationCode.email == email).first()
@@ -162,6 +179,7 @@ def change_customer_password(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Change a signed-in customer's password; not available for Google-only accounts."""
     if not customer.can_change_password:
         raise HTTPException(status_code=403, detail="Manage your password through your Google account.")
     if not verify_secret(payload.current_password, customer.password_hash):
@@ -171,6 +189,7 @@ def change_customer_password(
 
 @router.post("/login", response_model=CustomerResponse)
 def login_customer(payload: CustomerLoginRequest, response: Response, db: Session = Depends(get_db)) -> User:
+    """Sign in a customer with email and password and set the session cookie."""
     email = str(payload.email).strip().lower()
     customer = db.query(User).filter(User.email == email, User.role == UserRole.CUSTOMER).first()
     if customer is None or not verify_secret(payload.password, customer.password_hash):
@@ -196,6 +215,7 @@ def login_customer(payload: CustomerLoginRequest, response: Response, db: Sessio
 
 @router.get("/google/login")
 def google_login(request: Request):
+    """Start Google sign-in by redirecting to Google with a signed state cookie."""
     if not settings.google_client_id or not settings.google_client_secret or not settings.google_redirect_uri:
         raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
     allowed_origins = {settings.frontend_url.rstrip("/")}
@@ -263,6 +283,7 @@ def google_callback(
     oauth_parent_origin: str | None = Cookie(default=None, alias=GOOGLE_PARENT_ORIGIN_COOKIE),
     db: Session = Depends(get_db),
 ):
+    """Complete Google sign-in, create or link the customer account and report the result to the opener window."""
     allowed_origins = {settings.frontend_url.rstrip("/")}
     if settings.frontend_public_url:
         allowed_origins.add(settings.frontend_public_url.rstrip("/"))
@@ -373,17 +394,20 @@ if (window.opener) {{
 
 @session_router.get("/api/customer/me", response_model=CustomerResponse)
 def get_current_customer(customer: User = Depends(current_customer)) -> User:
+    """Return the signed-in customer."""
     return customer
 
 
 @session_router.post("/api/auth/logout")
 def logout_customer(response: Response) -> dict[str, str]:
+    """Sign out by clearing the session cookie."""
     response.delete_cookie(ACCESS_COOKIE, path="/", httponly=True, secure=settings.auth_cookie_secure, samesite="lax")
     return {"message": "Signed out successfully."}
 
 
 @router.post("/register", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
 def register_customer(payload: CustomerRegisterRequest, db: Session = Depends(get_db)) -> User:
+    """Register a customer account and email a confirmation code."""
     email = str(payload.email).strip().lower()
     try:
         existing_user = db.query(User.id).filter(User.email == email).first()
@@ -427,6 +451,7 @@ def register_customer(payload: CustomerRegisterRequest, db: Session = Depends(ge
 
 @router.post("/verify-email")
 def verify_customer_email(payload: CustomerEmailCodeRequest, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Confirm a customer's email address with the emailed code."""
     email = str(payload.email).strip().lower()
     customer = db.query(User).filter(User.email == email, User.role == UserRole.CUSTOMER).first()
     if customer is None:
@@ -453,6 +478,7 @@ def verify_customer_email(payload: CustomerEmailCodeRequest, db: Session = Depen
 
 @router.post("/resend-verification")
 def resend_customer_verification(payload: CustomerEmailRequest, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Send a new confirmation code to an unconfirmed customer email address."""
     email = str(payload.email).strip().lower()
     customer = db.query(User).filter(User.email == email, User.role == UserRole.CUSTOMER).first()
     if customer is None:

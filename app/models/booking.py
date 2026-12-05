@@ -55,6 +55,8 @@ RESERVATION_TO_BOOKING_STATUS = {
 
 
 class BookingSession(Base):
+    """A customer's reservation journey, identified by one public DineBook Booking Reference."""
+
     __tablename__ = "booking_sessions"
     __table_args__ = (
         ForeignKeyConstraint(

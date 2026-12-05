@@ -1,3 +1,5 @@
+"""Password updates for signed-in users."""
+
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, Response
@@ -18,6 +20,7 @@ def save_password(
     *,
     auth_method: str | None = None,
 ) -> dict[str, str]:
+    """Store a new password hash, mark the change time and issue a fresh session cookie."""
     account.password_hash = hash_password(password)
     account.password_changed_at = datetime.now(timezone.utc)
     try:
@@ -45,6 +48,7 @@ def change_password(
     account: User,
     db: Session,
 ) -> dict[str, str]:
+    """Change a password after checking the current one."""
     if not verify_secret(payload.current_password, account.password_hash):
         raise HTTPException(400, "Your current password is incorrect.")
     return save_password(db, account, payload.new_password, response)

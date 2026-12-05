@@ -1,3 +1,5 @@
+"""Reservation confirmation email, sent after the booking commits."""
+
 from __future__ import annotations
 
 import logging

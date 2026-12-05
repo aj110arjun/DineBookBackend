@@ -11,6 +11,8 @@ from app.services.table_availability import RESTAURANT_TIMEZONE
 
 
 class AdminPeriodQuery(BaseModel):
+    """Query parameters for an admin dashboard reporting period."""
+
     model_config = ConfigDict(extra="forbid")
     start_date: date | None = None
     end_date: date | None = None
@@ -32,6 +34,8 @@ class AdminPeriodQuery(BaseModel):
 
 
 class AdminPeriod(BaseModel):
+    """The resolved reporting period echoed in admin dashboard responses."""
+
     start_date: date
     end_date: date
     timezone: str
@@ -39,6 +43,8 @@ class AdminPeriod(BaseModel):
 
 
 class RestaurantQuery(AdminPeriodQuery):
+    """Query parameters for the admin restaurant performance table."""
+
     q: str = Field(default="", max_length=120)
     sort: Literal["gross", "orders", "completed", "reservations", "commission", "outstanding", "name"] = "gross"
     direction: Literal["asc", "desc"] = "desc"
@@ -47,11 +53,15 @@ class RestaurantQuery(AdminPeriodQuery):
 
 
 class ActivityQuery(AdminPeriodQuery):
+    """Query parameters for the admin activity feed."""
+
     page: int = Field(default=1, ge=1, le=100000)
     page_size: int = Field(default=10, ge=1, le=100)
 
 
 class KPIs(BaseModel):
+    """Headline platform counts for the admin dashboard."""
+
     restaurants: int
     active_restaurants: int
     pending_approvals: int
@@ -66,6 +76,8 @@ class KPIs(BaseModel):
 
 
 class RevenuePoint(BaseModel):
+    """Revenue and commission figures for one point on the admin trend chart."""
+
     date: date
     gross: Decimal = Decimal(0)
     refunds: Decimal = Decimal(0)
@@ -79,6 +91,8 @@ class RevenuePoint(BaseModel):
 
 
 class RevenueSummary(BaseModel):
+    """Revenue and commission totals for the admin dashboard period."""
+
     gross: Decimal
     refunds: Decimal
     net_transaction_value: Decimal
@@ -93,11 +107,15 @@ class RevenueSummary(BaseModel):
 
 
 class RevenueAnalytics(BaseModel):
+    """Admin revenue totals and trend."""
+
     summary: RevenueSummary
     trend: list[RevenuePoint]
 
 
 class OrderAnalytics(BaseModel):
+    """Order counts by outcome for the admin dashboard."""
+
     total: int
     pending: int
     preparing: int
@@ -109,6 +127,8 @@ class OrderAnalytics(BaseModel):
 
 
 class ReservationAnalytics(BaseModel):
+    """Reservation counts by outcome for the admin dashboard."""
+
     total: int
     upcoming: int
     completed: int
@@ -119,11 +139,15 @@ class ReservationAnalytics(BaseModel):
 
 
 class RegistrationPoint(BaseModel):
+    """New customer registrations for one point on the trend chart."""
+
     date: date
     new: int
 
 
 class CustomerAnalytics(BaseModel):
+    """Customer totals, activity and registration trend for the admin dashboard."""
+
     total: int
     new: int
     active: int
@@ -133,17 +157,23 @@ class CustomerAnalytics(BaseModel):
 
 
 class PaymentChannel(BaseModel):
+    """Payment count and amount for one payment method."""
+
     method: str
     count: int
     amount: Decimal
 
 
 class PaymentState(BaseModel):
+    """Count and amount of payments in one state."""
+
     count: int
     amount: Decimal
 
 
 class WalletBalance(BaseModel):
+    """Totals of wallet balances for one role."""
+
     role: str
     accounts: int
     balance: Decimal
@@ -152,6 +182,8 @@ class WalletBalance(BaseModel):
 
 
 class PaymentAnalytics(BaseModel):
+    """Payment channel, state and wallet breakdowns for the admin dashboard."""
+
     channels: list[PaymentChannel]
     pending: PaymentState
     failed: PaymentState
@@ -165,6 +197,8 @@ class PaymentAnalytics(BaseModel):
 
 
 class RestaurantPerformance(BaseModel):
+    """One restaurant's row in the admin performance table."""
+
     id: str
     name: str
     manager_name: str
@@ -178,6 +212,8 @@ class RestaurantPerformance(BaseModel):
 
 
 class RestaurantPage(BaseModel):
+    """A page of restaurant performance rows plus the period leaders."""
+
     items: list[RestaurantPerformance]
     total: int
     page: int
@@ -187,6 +223,8 @@ class RestaurantPage(BaseModel):
 
 
 class ActivityItem(BaseModel):
+    """One event in the admin activity feed."""
+
     id: str
     event_type: str
     title: str
@@ -195,6 +233,8 @@ class ActivityItem(BaseModel):
 
 
 class ActivityPage(BaseModel):
+    """A page of the admin activity feed."""
+
     items: list[ActivityItem]
     total: int
     page: int
@@ -202,6 +242,8 @@ class ActivityPage(BaseModel):
 
 
 class AdminDashboardResponse(BaseModel):
+    """Response body of the admin dashboard overview."""
+
     admin_name: str
     as_of: datetime
     period: AdminPeriod

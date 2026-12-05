@@ -1,3 +1,5 @@
+"""Weekly opening hours and date exceptions for managers, with read-only views for chefs, customers and admins."""
+
 import uuid
 from typing import Annotated
 from datetime import date, datetime, time, timedelta
@@ -21,10 +23,12 @@ RESTAURANT_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 
 def restaurant_today() -> date:
+    """Return today's date in the restaurant time zone."""
     return datetime.now(RESTAURANT_TIMEZONE).date()
 
 
 def restaurant_for_staff(staff: User, db: Session) -> Restaurant:
+    """Return the restaurant a manager or chef works for, or raise 404."""
     manager_id = staff.manager_id or staff.id
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager_id).first()
     if restaurant is None:
@@ -39,6 +43,8 @@ admin_router = APIRouter(prefix="/api/admin/restaurants", tags=["admin operating
 
 
 class Period(BaseModel):
+    """One opening period within a day."""
+
     opens: time
     closes: time
 
@@ -57,6 +63,7 @@ class Period(BaseModel):
 
 
 def clean_periods(periods: list[Period]) -> list[dict[str, str]]:
+    """Sort periods, reject overlaps and return them in storage form."""
     ordered = sorted(periods, key=lambda item: item.opens)
     for previous, current in zip(ordered, ordered[1:]):
         if current.opens < previous.closes:
@@ -67,6 +74,8 @@ def clean_periods(periods: list[Period]) -> list[dict[str, str]]:
 
 
 class DaySchedule(BaseModel):
+    """Opening periods for one day of the week."""
+
     day: str
     periods: list[Period] = Field(default_factory=list, max_length=4)
 
@@ -80,6 +89,8 @@ class DaySchedule(BaseModel):
 
 
 class WeeklySchedule(BaseModel):
+    """The full weekly schedule, with confirmation that affected reservations may be cancelled."""
+
     days: list[DaySchedule] = Field(min_length=7, max_length=7)
     confirm_affected_reservations: bool = False
 
@@ -93,6 +104,8 @@ class WeeklySchedule(BaseModel):
 
 
 class ExceptionPayload(BaseModel):
+    """Request body for a closure or special-hours exception."""
+
     start_date: date
     end_date: date
     is_closed: bool = False
@@ -116,6 +129,7 @@ class ExceptionPayload(BaseModel):
 
 
 def periods_for_weekday(db: Session, restaurant_id: uuid.UUID, day: date) -> list[dict[str, str]]:
+    """Return the regular opening periods for a weekday."""
     row = (
         db.query(RestaurantHours)
         .filter(
@@ -136,6 +150,7 @@ def periods_for_weekday(db: Session, restaurant_id: uuid.UUID, day: date) -> lis
 def effective_periods(
     db: Session, restaurant_id: uuid.UUID, day: date
 ) -> tuple[list[dict[str, str]], RestaurantHoursException | None]:
+    """Return the opening periods that apply on a date, taking exceptions into account."""
     exception = (
         db.query(RestaurantHoursException)
         .filter(
@@ -151,10 +166,12 @@ def effective_periods(
 
 
 def serialize_periods(periods: list[dict]) -> list[dict[str, str]]:
+    """Serialise opening periods as ``HH:MM`` strings."""
     return [{"opens": str(item["opens"])[:5], "closes": str(item["closes"])[:5]} for item in periods]
 
 
 def serialize_exception(row: RestaurantHoursException, include_internal: bool = True) -> dict:
+    """Serialise an hours exception, optionally including the manager's internal note."""
     result = {
         "id": str(row.id),
         "start_date": row.start_date.isoformat(),
@@ -172,6 +189,7 @@ def serialize_exception(row: RestaurantHoursException, include_internal: bool = 
 
 
 def periods_contain(periods: list[dict], start_time: time, end_time: time) -> bool:
+    """Return whether a time range lies entirely within one opening period."""
     start = start_time.hour * 60 + start_time.minute
     end = end_time.hour * 60 + end_time.minute
     if end < start:
@@ -196,6 +214,7 @@ def affected_reservations(
     exception_end: date | None = None,
     exception_periods: list[dict] | None = None,
 ) -> list[Reservation]:
+    """Return upcoming reservations that would fall outside the proposed schedule or exception."""
     query = (
         db.query(Reservation)
         .filter(
@@ -245,6 +264,7 @@ def affected_by_exception_update(
     new_end: date,
     new_periods: list[dict],
 ) -> list[Reservation]:
+    """Return reservations affected when an exception's dates change."""
     start = min(old_start, new_start)
     end = max(old_end, new_end)
     rows = (
@@ -272,6 +292,7 @@ def affected_by_exception_update(
 
 
 def schedule_data(db: Session, restaurant_id: uuid.UUID, include_history: bool = False) -> dict:
+    """Return the weekly schedule and exceptions for a restaurant."""
     rows = db.query(RestaurantHours).filter(RestaurantHours.restaurant_id == restaurant_id).all()
     by_day = {row.day_of_week.lower(): row for row in rows}
     days = []
@@ -314,6 +335,7 @@ def schedule_data(db: Session, restaurant_id: uuid.UUID, include_history: bool =
 def ensure_no_exception_conflict(
     db: Session, restaurant_id: uuid.UUID, start_date: date, end_date: date, exclude_id: uuid.UUID | None = None
 ) -> None:
+    """Raise 409 if another exception overlaps the given date range."""
     query = db.query(RestaurantHoursException.id).filter(
         RestaurantHoursException.restaurant_id == restaurant_id,
         RestaurantHoursException.start_date <= end_date,
@@ -329,6 +351,7 @@ def ensure_no_exception_conflict(
 def customer_operating_hours(
     restaurant_id: uuid.UUID, day: date | None = Query(default=None), db: Session = Depends(get_db)
 ) -> dict:
+    """Return a restaurant's opening hours for a day, for customers."""
     restaurant = (
         db.query(Restaurant)
         .filter(Restaurant.id == restaurant_id, Restaurant.status == RestaurantStatus.APPROVED)
@@ -371,6 +394,7 @@ def customer_operating_hours(
 
 @manager_router.get("")
 def manager_schedule(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return the manager's weekly schedule and exceptions."""
     restaurant = restaurant_for_staff(manager, db)
     return schedule_data(db, restaurant.id)
 
@@ -379,6 +403,7 @@ def manager_schedule(manager: User = Depends(current_manager), db: Session = Dep
 def update_manager_schedule(
     payload: WeeklySchedule, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Replace the weekly schedule, cancelling affected reservations only if the manager confirmed."""
     restaurant = restaurant_for_staff(manager, db)
     proposed = {item.day: clean_periods(item.periods) for item in payload.days}
     affected = affected_reservations(db, restaurant.id, schedule_by_day=proposed)
@@ -415,6 +440,7 @@ def update_manager_schedule(
 def create_manager_exception(
     payload: ExceptionPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Create an hours exception."""
     restaurant = restaurant_for_staff(manager, db)
     ensure_no_exception_conflict(db, restaurant.id, payload.start_date, payload.end_date)
     affected = affected_reservations(
@@ -456,6 +482,7 @@ def update_manager_exception(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Update an hours exception."""
     restaurant = restaurant_for_staff(manager, db)
     row = (
         db.query(RestaurantHoursException)
@@ -498,6 +525,7 @@ def delete_manager_exception(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Delete an hours exception."""
     restaurant = restaurant_for_staff(manager, db)
     row = (
         db.query(RestaurantHoursException)
@@ -523,6 +551,7 @@ def delete_manager_exception(
 
 @chef_router.get("")
 def chef_schedule(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> dict:
+    """Return the opening hours of the chef's restaurant."""
     restaurant = restaurant_for_staff(chef, db)
     data = schedule_data(db, restaurant.id)
     data["exceptions"] = [row for row in data["exceptions"] if row["end_date"] >= restaurant_today().isoformat()]
@@ -546,6 +575,7 @@ def admin_schedule(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return a restaurant's opening hours for administrators."""
     restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).first()
     if restaurant is None:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
@@ -573,6 +603,7 @@ def admin_availability_inspection(
     db: Session = Depends(get_db),
     duration_minutes: Annotated[int, Query(ge=30, le=720)] = 90,
 ) -> dict:
+    """Explain whether a slot is bookable at a restaurant, for admin troubleshooting."""
     restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).first()
     if restaurant is None:
         raise HTTPException(status_code=404, detail="Restaurant not found.")

@@ -102,6 +102,7 @@ def load_layout_tables(db: Session, restaurant_id: uuid.UUID) -> list[DiningTabl
 
 
 def slot_end(day: date, start: time, duration_minutes: int) -> time:
+    """Return the end time of a slot."""
     return (datetime.combine(day, start) + timedelta(minutes=duration_minutes)).time()
 
 
@@ -161,6 +162,7 @@ def recommendation_reasons(item: Recommendation, guests: int, *, rank: int, zone
 
 
 def recommendation_data(item: Recommendation, by_id: dict, guests: int, *, rank: int = 0) -> dict:
+    """Serialise a table recommendation for the API."""
     group = [by_id[table_id] for table_id in item.table_ids]
     first = group[0]
     zone_name = first.zone.name if first.zone else None

@@ -1,3 +1,5 @@
+"""Payment and transaction history for managers and administrators."""
+
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -20,6 +22,7 @@ admin_router = APIRouter(prefix="/api/admin/restaurants/{restaurant_id}/payments
 
 
 def payment_view(item: Reservation) -> dict:
+    """Serialise a reservation payment for transaction lists."""
     return {
         "id": str(item.id),
         "transaction_id": str(item.id),
@@ -41,6 +44,7 @@ def payment_view(item: Reservation) -> dict:
 
 
 def order_payment_view(item: FoodOrder) -> dict:
+    """Serialise a food order payment for transaction lists."""
     return {
         "id": str(item.id),
         "transaction_id": str(item.id),
@@ -77,6 +81,7 @@ def list_payments(
     page: int,
     page_size: int,
 ) -> dict:
+    """Return reservation and order payments for one or all restaurants, filtered and paginated."""
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="Start date must be on or before end date.")
     reservation_rows = select(
@@ -182,6 +187,7 @@ def list_payments(
 
 
 def manager_restaurant(manager: User, db: Session) -> Restaurant:
+    """Return the restaurant owned by the manager, or raise 404."""
     owner_id = manager.manager_id or manager.id
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == owner_id).first()
     if restaurant is None:
@@ -204,6 +210,7 @@ def manager_payments(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List payments at the manager's restaurant with filters."""
     restaurant = manager_restaurant(manager, db)
     return list_payments(
         db,
@@ -225,6 +232,7 @@ def manager_payments(
 def manager_payment_details(
     transaction_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one payment at the manager's restaurant."""
     restaurant = manager_restaurant(manager, db)
     item = (
         db.query(Reservation)
@@ -281,6 +289,7 @@ def admin_restaurant_payments(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List payments at a restaurant for administrators."""
     if db.query(Restaurant.id).filter(Restaurant.id == restaurant_id).first() is None:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
     return list_payments(
@@ -306,6 +315,7 @@ def admin_restaurant_payment_details(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return one payment at a restaurant for administrators."""
     restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).first()
     item = (
         db.query(Reservation)
@@ -368,6 +378,7 @@ def admin_transactions(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List payments across all restaurants for administrators."""
     if restaurant_id is not None and db.query(Restaurant.id).filter(Restaurant.id == restaurant_id).first() is None:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
     return list_payments(
@@ -388,6 +399,7 @@ def admin_transactions(
 
 @transactions_router.get("/restaurants")
 def transaction_restaurants(admin: User = Depends(current_admin), db: Session = Depends(get_db)) -> list[dict]:
+    """List restaurant ids and names for the admin transactions filter."""
     return [
         {"id": str(item.id), "name": item.name}
         for item in db.query(Restaurant.id, Restaurant.name).order_by(func.lower(Restaurant.name), Restaurant.id).all()

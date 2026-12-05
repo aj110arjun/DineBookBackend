@@ -80,6 +80,7 @@ policy_router = APIRouter(prefix="/api/manager/seating", tags=["manager seating"
 
 
 def process_released_capacity() -> None:
+    """Run the reservation module's released-capacity processing (imported lazily to avoid a circular import)."""
     from app.routers.restaurants.reservations import process_released_capacity as run
 
     run()
@@ -96,6 +97,8 @@ def _reload_entry(db: Session, entry_id: uuid.UUID) -> TableQueueEntry:
 
 
 class QueueJoin(BaseModel):
+    """Request body for joining a restaurant's table queue for a slot."""
+
     restaurant_id: uuid.UUID
     reservation_date: date
     start_time: time
@@ -113,11 +116,15 @@ class QueueJoin(BaseModel):
 
 
 class QueueNotificationPreferences(BaseModel):
+    """Request body for changing how a queued customer is notified."""
+
     notify_in_app: bool | None = None
     notify_email: bool | None = None
 
 
 class OfferAcceptance(BaseModel):
+    """Request body for accepting a table offered from the queue."""
+
     payment_method: str = Field(default=PaymentMethod.WALLET.value, pattern="^(WALLET|RAZORPAY)$")
 
 
@@ -172,6 +179,7 @@ def my_table_queue(
     db: Session = Depends(get_db),
     scope: str = Query("active", pattern="^(active|all)$"),
 ) -> list[dict]:
+    """List the customer's table-queue entries (active only, or all)."""
     query = db.query(TableQueueEntry).filter(TableQueueEntry.user_id == customer.id)
     if scope == "active":
         query = query.filter(TableQueueEntry.status.in_([s.value for s in ACTIVE_QUEUE_STATUSES]))
@@ -183,6 +191,7 @@ def my_table_queue(
 def my_table_queue_entry(
     entry_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one of the customer's table-queue entries."""
     entry = (
         db.query(TableQueueEntry).filter(TableQueueEntry.id == entry_id, TableQueueEntry.user_id == customer.id).first()
     )
@@ -198,6 +207,7 @@ def update_queue_notifications(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Change how the customer is notified about a queue entry."""
     entry = lock_customer_entry(db, customer, entry_id)
     changes = payload.model_dump(exclude_unset=True)
     for field, value in changes.items():
@@ -214,6 +224,7 @@ def leave_table_queue(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Leave the table queue."""
     entry = leave_queue(db, customer, entry_id)
     db.commit()
     background_tasks.add_task(process_released_capacity)
@@ -227,6 +238,7 @@ def decline_table_offer(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Decline a table offered from the queue."""
     entry = decline_offer(db, customer, entry_id)
     db.commit()
     background_tasks.add_task(process_released_capacity)
@@ -309,10 +321,14 @@ def accept_table_offer(
 
 
 class QueuePriorityUpdate(BaseModel):
+    """Request body for changing a queue entry's priority."""
+
     priority: int = Field(ge=-100, le=100)
 
 
 class QueueRemoval(BaseModel):
+    """Request body for removing a party from the queue, with a reason."""
+
     reason: str | None = Field(default=None, max_length=300)
 
 
@@ -333,6 +349,7 @@ def manager_table_queue(
     service_date: date | None = Query(default=None, alias="date"),
     scope: str = Query("active", pattern="^(active|all)$"),
 ) -> dict:
+    """Return the manager's table queue for a service date, with the seating policy."""
     restaurant = restaurant_for_staff(manager, db)
     policy = PolicyView.of(db.get(RestaurantReservationPolicy, restaurant.id))
     query = db.query(TableQueueEntry).filter(TableQueueEntry.restaurant_id == restaurant.id)
@@ -357,6 +374,7 @@ def manager_promotion_history(
     entry_id: uuid.UUID | None = None,
     limit: int = Query(100, ge=1, le=500),
 ) -> list[dict]:
+    """Return the history of queue promotions at the manager's restaurant."""
     restaurant = restaurant_for_staff(manager, db)
     query = db.query(QueuePromotion).filter(QueuePromotion.restaurant_id == restaurant.id)
     if entry_id is not None:
@@ -391,6 +409,7 @@ def manager_remove_entry(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Remove a party from the queue as a manager."""
     restaurant = restaurant_for_staff(manager, db)
     reason = (payload.reason.strip() if payload and payload.reason else None) or "Removed by the restaurant."
     item = offered_reservation(db, entry_id, lock=True)  # lock order: reservation before entry
@@ -413,6 +432,7 @@ def manager_set_priority(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Change a queue entry's priority as a manager."""
     restaurant = restaurant_for_staff(manager, db)
     policy = PolicyView.of(db.get(RestaurantReservationPolicy, restaurant.id))
     if policy.queue_priority_mode != QueuePriorityMode.PRIORITY.value:
@@ -429,6 +449,8 @@ def manager_set_priority(
 
 
 class ReservationPolicyUpdate(BaseModel):
+    """Request body for updating the restaurant's flexi-seating and table-queue policy."""
+
     flexi_enabled: bool | None = None
     flexi_max_guests: int | None = Field(default=None, ge=0, le=1000)
     queue_enabled: bool | None = None
@@ -456,6 +478,7 @@ def _policy_response(db: Session, restaurant: Restaurant, policy: PolicyView) ->
 
 @policy_router.get("/policy")
 def get_reservation_policy(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return the restaurant's flexi-seating and table-queue policy."""
     restaurant = restaurant_for_staff(manager, db)
     return _policy_response(db, restaurant, PolicyView.of(db.get(RestaurantReservationPolicy, restaurant.id)))
 

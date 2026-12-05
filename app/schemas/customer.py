@@ -1,3 +1,5 @@
+"""Customer registration, profile and profile-update schemas."""
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 import uuid
 from datetime import datetime
@@ -8,6 +10,8 @@ from app.core.phone import get_restaurant_phone_error
 
 
 class CustomerRegisterRequest(BaseModel):
+    """Request body for customer registration."""
+
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -38,6 +42,8 @@ class CustomerRegisterRequest(BaseModel):
 
 
 class CustomerResponse(BaseModel):
+    """Account fields returned for a signed-in user."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -54,6 +60,8 @@ class CustomerResponse(BaseModel):
 
 
 class CustomerProfileUpdate(BaseModel):
+    """Request body for updating a profile's name or phone number."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=2, max_length=120)

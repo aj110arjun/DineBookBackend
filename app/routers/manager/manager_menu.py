@@ -1,3 +1,5 @@
+"""Manager menu management: categories, foods, variants and food images."""
+
 import logging
 import uuid
 from decimal import Decimal
@@ -24,6 +26,8 @@ ALLOWED_MENU_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
 class CategoryPayload(BaseModel):
+    """Request body for creating or updating a menu category."""
+
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=1000)
     display_order: int = Field(default=0, ge=0)
@@ -43,6 +47,8 @@ class CategoryPayload(BaseModel):
 
 
 class FoodPayload(BaseModel):
+    """Request body for creating or updating a food."""
+
     category_id: uuid.UUID
     name: str = Field(min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
@@ -60,6 +66,7 @@ class FoodPayload(BaseModel):
 
 
 def owned_restaurant(manager: User, db: Session) -> Restaurant:
+    """Return the manager's restaurant, or raise 404."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     if restaurant is None:
         raise HTTPException(status_code=404, detail="No restaurant is linked to this manager account.")
@@ -67,6 +74,7 @@ def owned_restaurant(manager: User, db: Session) -> Restaurant:
 
 
 def category_dict(category: Category, include_food: bool = False, restaurant_name: str | None = None) -> dict:
+    """Serialise a menu category, optionally with its foods."""
     result = {
         "id": str(category.id),
         "restaurant_id": str(category.restaurant_id),
@@ -81,6 +89,7 @@ def category_dict(category: Category, include_food: bool = False, restaurant_nam
 
 
 def food_dict(food: Food, restaurant_name: str | None = None) -> dict:
+    """Serialise a food with its variants and image."""
     return {
         "id": str(food.id),
         "restaurant_id": str(food.restaurant_id),
@@ -100,6 +109,8 @@ def food_dict(food: Food, restaurant_name: str | None = None) -> dict:
 
 
 class VariantPayload(BaseModel):
+    """Request body for creating or updating a food variant."""
+
     name: str = Field(min_length=1, max_length=100)
     price: Decimal = Field(ge=0, le=Decimal("99999999.99"), max_digits=10, decimal_places=2)
     is_available: bool = True
@@ -114,6 +125,7 @@ class VariantPayload(BaseModel):
 
 
 def owned_food(food_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> Food:
+    """Return a non-deleted food of the restaurant, or raise 404."""
     food = (
         db.query(Food)
         .filter(Food.id == food_id, Food.restaurant_id == restaurant_id, Food.deleted_at.is_(None))
@@ -125,6 +137,7 @@ def owned_food(food_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> Foo
 
 
 def owned_category(category_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> Category:
+    """Return a non-deleted category of the restaurant, or raise 404."""
     category = (
         db.query(Category)
         .filter(Category.id == category_id, Category.restaurant_id == restaurant_id, Category.deleted_at.is_(None))
@@ -136,6 +149,7 @@ def owned_category(category_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session
 
 
 def apply_food_payload(food: Food, payload: FoodPayload) -> None:
+    """Copy the editable fields of a food request onto the database row."""
     for key in ("category_id", "name", "description", "is_available"):
         setattr(food, key, getattr(payload, key))
 
@@ -146,6 +160,7 @@ def list_menu(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> list[dict]:
+    """Return the manager's full menu, optionally filtered by search text."""
     restaurant = owned_restaurant(manager, db)
     search_value = " ".join(search.split())
     matching_food_ids = None
@@ -196,6 +211,7 @@ def list_menu(
 def create_category(
     payload: CategoryPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Create a menu category."""
     restaurant = owned_restaurant(manager, db)
     category = Category(restaurant_id=restaurant.id, **payload.model_dump())
     db.add(category)
@@ -215,6 +231,7 @@ def update_category(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Update a menu category."""
     restaurant = owned_restaurant(manager, db)
     category = owned_category(category_id, restaurant.id, db)
     for key, value in payload.model_dump().items():
@@ -232,6 +249,7 @@ def update_category(
 def delete_category(
     category_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict[str, str]:
+    """Soft-delete a menu category."""
     restaurant = owned_restaurant(manager, db)
     category = (
         db.query(Category)
@@ -256,6 +274,7 @@ def create_food(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Create a food in one of the manager's categories."""
     restaurant = owned_restaurant(manager, db)
     try:
         data = FoodPayload.model_validate_json(payload)
@@ -281,6 +300,7 @@ def update_food(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Update a food."""
     restaurant = owned_restaurant(manager, db)
     try:
         data = FoodPayload.model_validate_json(payload)
@@ -308,6 +328,7 @@ def update_food(
 def delete_food(
     food_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict[str, str]:
+    """Soft-delete a food."""
     restaurant = owned_restaurant(manager, db)
     food = db.query(Food).filter(Food.id == food_id, Food.restaurant_id == restaurant.id).first()
     if food is None:
@@ -321,6 +342,7 @@ def delete_food(
 def create_variant(
     food_id: uuid.UUID, payload: VariantPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Add a priced variant to a food."""
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     variant = FoodVariant(food_id=food.id, **payload.model_dump())
@@ -343,6 +365,7 @@ def update_variant(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Update a food variant."""
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     variant = (
@@ -367,6 +390,7 @@ def update_variant(
 def delete_variant(
     food_id: uuid.UUID, variant_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict[str, str]:
+    """Soft-delete a food variant."""
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     variant = (
@@ -388,6 +412,7 @@ async def upload_food_image(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Upload or replace a food's image."""
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     if image.content_type not in ALLOWED_MENU_IMAGE_TYPES:
@@ -445,6 +470,7 @@ async def upload_food_image(
 def delete_food_image(
     food_id: uuid.UUID, image_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict[str, str]:
+    """Delete a food's image."""
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
     image = db.query(FoodImage).filter(FoodImage.id == image_id, FoodImage.food_item_id == food.id).first()

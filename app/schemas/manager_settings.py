@@ -6,6 +6,8 @@ from app.schemas.customer_settings import GeneralSettings
 
 
 class ManagerNotificationSettings(BaseModel):
+    """Manager notification preferences."""
+
     model_config = ConfigDict(extra="forbid")
 
     in_app_enabled: StrictBool = True
@@ -24,5 +26,7 @@ class ManagerNotificationSettings(BaseModel):
 
 
 class ManagerSettingsResponse(BaseModel):
+    """Response body of the manager settings endpoints."""
+
     notifications: ManagerNotificationSettings
     general: GeneralSettings

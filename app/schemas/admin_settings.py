@@ -1,9 +1,13 @@
+"""Response schemas for admin settings."""
+
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from app.schemas.customer_settings import GeneralSettings
 
 
 class AdminNotificationSettings(BaseModel):
+    """Administrator notification preferences."""
+
     model_config = ConfigDict(extra="forbid")
 
     in_app_enabled: StrictBool = True
@@ -14,5 +18,7 @@ class AdminNotificationSettings(BaseModel):
 
 
 class AdminSettingsResponse(BaseModel):
+    """Response body of the admin settings endpoints."""
+
     notifications: AdminNotificationSettings
     general: GeneralSettings

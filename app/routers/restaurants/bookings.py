@@ -320,6 +320,7 @@ def my_bookings(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List the signed-in customer's bookings, newest first, paginated."""
     query = db.query(BookingSession).filter(BookingSession.customer_id == customer.id)
     total = query.count()
     rows = (
@@ -333,6 +334,7 @@ def my_bookings(
 
 @customer_router.get("/{reference}")
 def my_booking(reference: str, customer: User = Depends(current_customer), db: Session = Depends(get_db)) -> dict:
+    """Return one of the customer's bookings by its booking reference."""
     return booking_detail(db, _find(db, reference, customer_id=customer.id), for_staff=False)
 
 
@@ -364,6 +366,7 @@ def order_during_visit(
 
 @manager_router.get("/{reference}")
 def manager_booking(reference: str, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Look up a booking at the manager's restaurant by its booking reference."""
     restaurant = restaurant_for_staff(manager, db)
     return booking_detail(db, _find(db, reference, restaurant_id=restaurant.id), for_staff=True)
 
@@ -391,6 +394,7 @@ def manager_check_in(
 
 @chef_router.get("/{reference}")
 def chef_booking(reference: str, chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> dict:
+    """Look up a booking at the chef's restaurant by its booking reference."""
     restaurant = restaurant_for_staff(chef, db)
     return booking_detail(db, _find(db, reference, restaurant_id=restaurant.id), for_staff=True)
 

@@ -1,3 +1,5 @@
+"""Realtime event rows for the SSE stream, and processed Razorpay webhook receipts."""
+
 import uuid
 from datetime import datetime, timezone
 

@@ -1,3 +1,5 @@
+"""Manager account settings, notification defaults and delivery checks."""
+
 from app.schemas.manager_settings import ManagerNotificationSettings
 from app.models.notifications import NotificationCategory, NotificationPreference, NotificationType
 from app.services.customer_settings import CATEGORY_FIELDS, notification_field, notification_values, settings_response
@@ -11,12 +13,14 @@ MANAGER_CATEGORY_FIELDS = {
 
 
 def manager_notification_values(db, manager_id):
+    """Return the manager's notification preferences with defaults applied."""
     return notification_values(
         db, manager_id, defaults=MANAGER_NOTIFICATION_DEFAULTS, category_fields=MANAGER_CATEGORY_FIELDS
     )
 
 
 def manager_settings_response(db, manager, **kwargs):
+    """Return the manager's settings, applying any requested changes."""
     return settings_response(
         db, manager, defaults=MANAGER_NOTIFICATION_DEFAULTS, category_fields=MANAGER_CATEGORY_FIELDS, **kwargs
     )
@@ -25,6 +29,7 @@ def manager_settings_response(db, manager, **kwargs):
 def manager_notification_allowed(db, manager, *, notification_type, category, metadata=None):
     # Authentication, account protection, failed payments and restaurant
     # suspension remain actionable even when optional notifications are paused.
+    """Return whether a manager should receive a notification; security and account messages always go through."""
     if notification_type.startswith(("security.", "account.", "legal.")) or notification_type in {
         NotificationType.RESTAURANT_SUSPENDED.value,
         NotificationType.SYSTEM_INCIDENT.value,

@@ -1,3 +1,5 @@
+"""Menu models: categories, foods, food images and priced variants."""
+
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -10,10 +12,13 @@ from app.db.database import Base
 
 
 def now_utc() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 class Category(Base):
+    """A menu category of a restaurant; soft-deleted through ``deleted_at``."""
+
     __tablename__ = "categories"
     __table_args__ = (
         Index(
@@ -45,6 +50,8 @@ class Category(Base):
 
 
 class Food(Base):
+    """A dish on a restaurant's menu; soft-deleted through ``deleted_at``."""
+
     __tablename__ = "food"
     __table_args__ = (Index("ix_food_restaurant_category", "restaurant_id", "category_id"),)
 
@@ -75,6 +82,8 @@ class Food(Base):
 
 
 class FoodImage(Base):
+    """The image stored for a food item."""
+
     __tablename__ = "food_images"
     __table_args__ = (Index("uq_food_images_food_item_id", "food_item_id", unique=True),)
 
@@ -90,6 +99,8 @@ class FoodImage(Base):
 
 
 class FoodVariant(Base):
+    """A priced, orderable variant of a food (for example a portion size)."""
+
     __tablename__ = "food_variants"
     __table_args__ = (Index("ix_food_variants_food", "food_id"),)
 

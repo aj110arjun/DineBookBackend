@@ -1,3 +1,5 @@
+"""Models for customer AI support: conversations, turns, messages and the knowledge base."""
+
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -10,10 +12,13 @@ from app.db.database import Base
 
 
 def now_utc():
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 class AITurnStatus(str, Enum):
+    """Processing status of one customer AI request/response turn."""
+
     RUNNING = "running"
     COMPLETE = "complete"
     FAILED = "failed"
@@ -21,11 +26,15 @@ class AITurnStatus(str, Enum):
 
 
 class AIMessageSender(str, Enum):
+    """Who wrote an AI support message: the customer or the assistant."""
+
     USER = "user"
     ASSISTANT = "assistant"
 
 
 class CustomerAIConversation(Base):
+    """A customer's AI support conversation, with a lease that serialises concurrent turns."""
+
     __tablename__ = "customer_ai_conversations"
     __table_args__ = (Index("ix_customer_ai_owner_updated", "user_id", "updated_at"),)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -41,6 +50,8 @@ class CustomerAIConversation(Base):
 
 
 class CustomerAITurn(Base):
+    """One customer question and its AI answer, deduplicated by the client message id."""
+
     __tablename__ = "customer_ai_turns"
     __table_args__ = (
         UniqueConstraint("conversation_id", "client_message_id", name="uq_customer_ai_turn_client"),
@@ -58,6 +69,8 @@ class CustomerAITurn(Base):
 
 
 class CustomerAIMessage(Base):
+    """A single message within a customer AI conversation."""
+
     __tablename__ = "customer_ai_messages"
     __table_args__ = (
         Index("ix_customer_ai_message_history", "conversation_id", "created_at"),
@@ -78,6 +91,8 @@ class CustomerAIMessage(Base):
 
 
 class CustomerAIKnowledge(Base):
+    """A versioned knowledge-base article the AI assistant can cite."""
+
     __tablename__ = "customer_ai_knowledge"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
     title: Mapped[dict] = mapped_column(JSON, nullable=False)

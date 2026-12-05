@@ -1,7 +1,10 @@
+"""Phone-number validation shared by restaurant registration and profile updates."""
+
 import re
 
 
 def get_restaurant_phone_error(value: str) -> str:
+    """Return a user-facing error for an invalid restaurant phone number, or ``None`` if it is valid."""
     phone = value.strip()
     if not phone:
         return "Restaurant phone number is required."

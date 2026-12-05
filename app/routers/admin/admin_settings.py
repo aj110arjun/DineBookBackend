@@ -1,3 +1,5 @@
+"""Admin account settings endpoints."""
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -23,6 +25,7 @@ def get_settings(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ):
+    """Return the administrator's settings."""
     return admin_settings_response(db, admin)
 
 
@@ -32,6 +35,7 @@ def patch_notifications(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ):
+    """Update the administrator's notification settings."""
     return admin_settings_response(
         db,
         admin,
@@ -46,6 +50,7 @@ def patch_general(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ):
+    """Update the administrator's general settings (theme, language, date and time formats)."""
     return admin_settings_response(
         db,
         admin,

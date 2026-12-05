@@ -87,6 +87,7 @@ HELP = {
 
 
 def authorize(context, db):
+    """Return the signed-in manager and their restaurant for AI support."""
     manager = current_manager(token=context.token, db=db)
     restaurant = get_manager_restaurant(manager, db)
     if restaurant.status != RestaurantStatus.APPROVED or restaurant.id != context.restaurant_id:
@@ -95,6 +96,7 @@ def authorize(context, db):
 
 
 def period_bounds(period, now):
+    """Return the start and end dates for a named reporting period."""
     today = now.astimezone(RESTAURANT_TIMEZONE).date()
     if period == "yesterday":
         return today - timedelta(days=1), today - timedelta(days=1)
@@ -106,6 +108,7 @@ def period_bounds(period, now):
 
 
 def simple_plan(payload):
+    """Build a plan from keyword rules and report whether the message was recognised."""
     value = payload.message.casefold()
     action = payload.action
     if not action:
@@ -156,6 +159,7 @@ def simple_plan(payload):
 
 
 async def route_plan(payload):
+    """Return the plan for a manager message and whether answers must be limited."""
     plan, recognized = simple_plan(payload)
     if payload.action or recognized:
         return plan, False
@@ -182,14 +186,17 @@ async def route_plan(payload):
 
 
 def card(title, kind, fields, href):
+    """Build an answer card with stringified field values."""
     return AICard(title=title, kind=kind, fields={key: str(value) for key, value in fields.items()}, href=href)
 
 
 def currency(value):
+    """Format an amount as an INR string."""
     return f"INR {Decimal(value or 0):.2f}"
 
 
 def help_answer(message):
+    """Return help text and sources for the topics a message mentions."""
     value = message.casefold()
     aliases = {
         "booking": "reservations",
@@ -218,6 +225,7 @@ def help_answer(message):
 
 
 def read_answer(context, payload, plan, limited, *, now=None):
+    """Run the planned read-only lookup for the manager and build the answer."""
     now = now or datetime.now(timezone.utc)
     response = ManagerAIResponse(
         reply="",
@@ -471,5 +479,6 @@ def read_answer(context, payload, plan, limited, *, now=None):
 
 
 async def answer_manager(context, payload):
+    """Answer a manager's AI support question."""
     plan, limited = await route_plan(payload)
     return await run_in_threadpool(read_answer, context, payload, plan, limited)

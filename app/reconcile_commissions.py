@@ -15,6 +15,7 @@ from app.services.restaurant_wallet import locked_restaurant
 
 
 def source_refunded(db, record):
+    """Return whether the reservation or order behind a commission record has been refunded."""
     if record.source_type == PaymentSource.FOOD_ORDER:
         row = db.get(FoodOrder, record.source_id)
         return row is not None and row.payment_status == PaymentStatus.REFUNDED
@@ -71,6 +72,7 @@ def reconcile(db, *, apply=False, backfill_rate=None):
 
 
 def main():
+    """Run the commission reconciliation from the command line (dry run unless ``--apply``)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Apply the previewed wallet transfers atomically")
     parser.add_argument(

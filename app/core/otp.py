@@ -1,3 +1,5 @@
+"""Expiry checks for one-time verification codes."""
+
 from datetime import datetime, timezone
 
 

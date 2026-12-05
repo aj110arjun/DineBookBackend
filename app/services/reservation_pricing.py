@@ -1,3 +1,5 @@
+"""Reservation fee calculation."""
+
 from collections.abc import Iterable
 from decimal import Decimal
 

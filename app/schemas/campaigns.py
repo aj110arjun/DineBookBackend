@@ -68,6 +68,8 @@ class CampaignFields(BaseModel):
 
 
 class CampaignCreate(CampaignFields):
+    """Request body for creating a campaign."""
+
     title: str = Field(min_length=3, max_length=120)
     campaign_type: CampaignType = CampaignType.CUSTOM
     starts_at: datetime
@@ -149,6 +151,8 @@ class CampaignManaged(CampaignPublic):
 
 
 class CampaignPage(BaseModel):
+    """A page of campaigns visible to customers, with the server time for countdowns."""
+
     items: list[CampaignPublic]
     total: int
     page: int
@@ -158,6 +162,8 @@ class CampaignPage(BaseModel):
 
 
 class CampaignManagedPage(BaseModel):
+    """A page of campaigns for administrators or managers, with the server time."""
+
     items: list[CampaignManaged]
     total: int
     page: int
@@ -166,6 +172,8 @@ class CampaignManagedPage(BaseModel):
 
 
 class CampaignDetail(BaseModel):
+    """One campaign with the server time for countdowns."""
+
     campaign: CampaignPublic
     server_time: datetime
 
@@ -189,6 +197,8 @@ class CampaignQuoteRequest(BaseModel):
 
 
 class CampaignQuote(BaseModel):
+    """Result of pricing a booking with a campaign."""
+
     valid: bool
     reason: str | None = None
     campaign: CampaignPublic | None = None

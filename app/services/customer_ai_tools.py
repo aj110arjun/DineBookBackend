@@ -23,10 +23,12 @@ LOCAL = ZoneInfo("Asia/Kolkata")
 
 
 def money(value):
+    """Format an amount as an INR string for AI answers."""
     return f"INR {Decimal(value or 0).quantize(Decimal('0.01'))}"
 
 
 def stamp(value):
+    """Format a timestamp for AI answers, or say it was not recorded."""
     if value is None:
         return "Not recorded"
     if value.tzinfo is None:
@@ -35,11 +37,14 @@ def stamp(value):
 
 
 class CustomerReadTools:
+    """Read-only data lookups the customer assistant may perform, always scoped to the customer."""
+
     def __init__(self, db, customer_id: uuid.UUID):
         self.db = db
         self.customer_id = customer_id
 
     def restaurant(self, restaurant_id):
+        """Return an approved restaurant, or ``None``."""
         row = (
             self.db.query(Restaurant)
             .filter(Restaurant.id == restaurant_id, Restaurant.status == RestaurantStatus.APPROVED)
@@ -50,6 +55,7 @@ class CustomerReadTools:
         return row
 
     def reservations(self, plan):
+        """Look up the customer's reservations for the plan."""
         query = self.db.query(Reservation).filter(Reservation.user_id == self.customer_id)
         if plan.resource_id:
             query = query.filter(Reservation.id == plan.resource_id)
@@ -88,6 +94,7 @@ class CustomerReadTools:
         return cards
 
     def orders(self, plan):
+        """Look up the customer's orders for the plan."""
         query = self.db.query(FoodOrder).filter(FoodOrder.customer_id == self.customer_id)
         if plan.resource_id:
             query = query.filter(FoodOrder.id == plan.resource_id)
@@ -124,6 +131,7 @@ class CustomerReadTools:
         return cards
 
     def wallet(self, plan):
+        """Look up the customer's wallet balance and recent entries."""
         account = self.db.get(WalletAccount, self.customer_id)
         cards = [
             AICard(
@@ -158,6 +166,7 @@ class CustomerReadTools:
 
     def payments(self, plan):
         # Each source is authorized independently, including when IDs are supplied.
+        """Look up the customer's payments, or one payment by id."""
         if plan.resource_id and plan.source == "wallet":
             query = self.db.query(WalletTransaction).filter(
                 WalletTransaction.user_id == self.customer_id, WalletTransaction.id == plan.resource_id
@@ -228,6 +237,7 @@ class CustomerReadTools:
 
     def refunds(self, plan):
         # Status flags and ledger entries are evidence, never an instruction to refund.
+        """Look up the customer's refunds, or one refund by id."""
         if plan.resource_id:
             return self.payments(plan)
         rows = (
@@ -308,6 +318,7 @@ class CustomerReadTools:
         return cards[:5]
 
     def restaurants(self, plan):
+        """Search approved restaurants."""
         query = self.db.query(Restaurant).filter(Restaurant.status == RestaurantStatus.APPROVED)
         if plan.action == "restaurant" and plan.restaurant_id:
             query = query.filter(Restaurant.id == plan.restaurant_id)
@@ -342,6 +353,7 @@ class CustomerReadTools:
         ]
 
     def hours(self, plan):
+        """Look up a restaurant's opening hours."""
         row = self.restaurant(plan.restaurant_id)
         day = plan.day or datetime.now(LOCAL).date()
         periods, exception = effective_periods(self.db, row.id, day)
@@ -362,6 +374,7 @@ class CustomerReadTools:
         ]
 
     def availability(self, plan):
+        """Look up a restaurant's table availability for a slot."""
         row = self.restaurant(plan.restaurant_id)
         if not plan.day or not plan.start:
             return []
@@ -401,6 +414,7 @@ class CustomerReadTools:
         ]
 
     def offers(self, plan):
+        """Look up a restaurant's active coupons."""
         row = self.restaurant(plan.restaurant_id)
         now = datetime.now(timezone.utc)
         offers = (
@@ -442,6 +456,7 @@ class CustomerReadTools:
         return cards
 
     def execute(self, plan: AIPlan):
+        """Run the read-only lookup the plan asks for; unknown actions are refused."""
         allowed = {
             "reservations": self.reservations,
             "orders": self.orders,

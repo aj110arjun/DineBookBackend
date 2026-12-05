@@ -48,6 +48,7 @@ NOTES = [
 
 
 def period(params):
+    """Return the resolved period and grouping echoed in admin dashboard responses."""
     days = (params.end_date - params.start_date).days + 1
     group = params.group_by
     if group == "auto":
@@ -61,19 +62,23 @@ def period(params):
 
 
 def bounds(params):
+    """Return the UTC start and end instants of the dashboard period."""
     return utc_bounds(params.start_date, params.end_date)
 
 
 def scope(column, params):
+    """Return a SQL condition restricting ``column`` to the dashboard period."""
     low, high = bounds(params)
     return and_(column >= low, column < high)
 
 
 def total(db, expression, *filters):
+    """Return the summed value of ``expression`` for the given filters as money."""
     return money(db.query(func.coalesce(func.sum(expression), 0)).filter(*filters).scalar())
 
 
 def outstanding_expression(at):
+    """Return a SQL condition for commission that was owed but not yet paid out at ``at``."""
     return and_(
         PC.source_type.in_(PAYMENT_SOURCES),
         PC.occurred_at < at,
@@ -83,6 +88,7 @@ def outstanding_expression(at):
 
 
 def outstanding(db, at):
+    """Return the platform commission outstanding at ``at``."""
     return money(
         db.query(func.coalesce(func.sum(PC.commission_amount), 0))
         .outerjoin(Payout, PC.payout_id == Payout.id)
@@ -93,6 +99,8 @@ def outstanding(db, at):
 
 def financial_events():
     # Sum payouts once, never once per commission in a historical batch payout.
+    """Return a union of every platform money movement (payments, refunds, commission) as dated events."""
+
     def event(at, gross=ZERO, refunds=ZERO, generated=ZERO, reversed_=ZERO, collected=ZERO, collection_reversals=ZERO):
         return [
             at.label("at"),
@@ -122,6 +130,7 @@ def financial_events():
 
 
 def revenue(db, params):
+    """Return platform revenue totals and the trend for the period."""
     events = financial_events()
     group = period(params)["group_by"]
     bucket = _bucket(db, _local(db, events.c.at), group)
@@ -156,6 +165,7 @@ def revenue(db, params):
 
 
 def operations(db, params, *, reservations=False, now=None):
+    """Return order or reservation counts by outcome, with trends, for the period."""
     model = Reservation if reservations else FoodOrder
     expression = model.reservation_date if reservations else model.created_at
     selected = (
@@ -220,6 +230,7 @@ def operations(db, params, *, reservations=False, now=None):
 
 def customer_activity():
     # Generated kitchen preorders represent the same reservation interaction.
+    """Return a union of every dated customer action, used to measure active customers."""
     return union_all(
         select(FoodOrder.customer_id.label("customer"), FoodOrder.created_at.label("at")).where(
             FoodOrder.customer_id.is_not(None),
@@ -234,6 +245,7 @@ def customer_activity():
 
 
 def customers(db, params):
+    """Return customer totals, active and repeat customers, and the registration trend."""
     count = db.query(func.count(User.id)).filter(User.role == UserRole.CUSTOMER).scalar()
     group = period(params)["group_by"]
     bucket = _bucket(db, _local(db, User.created_at), group)
@@ -279,6 +291,7 @@ def generated_preorder():
     # Existing queue_reservation_preorder writes this reserved snapshot marker.
     # Financial capture/refund amounts never rely on this marker: the canonical
     # unique commission source already deduplicates the reservation and order.
+    """Return a SQL condition for food orders generated from reservation pre-orders."""
     return and_(
         FoodOrder.reservation_id.is_not(None),
         FoodOrder.idempotency_key.is_not(None),
@@ -287,6 +300,8 @@ def generated_preorder():
 
 
 def payment_sources():
+    """Return a union of every payment record (reservations, pre-orders, orders, top-ups) with method, status and amount."""
+
     def record(source, model, amount, method, status, at):
         return select(
             literal(source).label("source_type"),
@@ -327,6 +342,7 @@ def payment_sources():
 
 def payment_ledger():
     # One row per immutable payment source; no fan-out into wallet entries.
+    """Return payments that reached the commission ledger, for reconciliation."""
     method = case(
         (PC.source_type == PaymentSource.FOOD_ORDER.value, FoodOrder.payment_method),
         (PC.source_type == PaymentSource.RESERVATION_FEE.value, Reservation.payment_method),
@@ -350,6 +366,7 @@ def payment_ledger():
 
 
 def payments(db, params, revenue_summary=None):
+    """Return payment channel, state and wallet breakdowns for the period."""
     ledger = payment_ledger()
     rows = (
         db.query(ledger.c.method, func.count(), func.sum(ledger.c.gross_amount))
@@ -421,6 +438,7 @@ def payments(db, params, revenue_summary=None):
 
 
 def snapshot_kpis(db):
+    """Return current platform counts that do not depend on the period."""
     restaurants, active, pending = db.query(
         func.count(Restaurant.id),
         func.coalesce(func.sum(case((Restaurant.status == RestaurantStatus.APPROVED, 1), else_=0)), 0),
@@ -437,6 +455,7 @@ def snapshot_kpis(db):
 
 
 def dashboard(db, admin, params, *, now=None):
+    """Build the admin dashboard overview."""
     now = now or datetime.now(timezone.utc)
     r = revenue(db, params)
     orders = operations(db, params)
@@ -465,6 +484,7 @@ def dashboard(db, admin, params, *, now=None):
 
 
 def restaurant_performance(db, params):
+    """Return the paged restaurant performance table and the period leaders."""
     order_stats = (
         select(
             FoodOrder.restaurant_id,
@@ -548,6 +568,8 @@ def restaurant_performance(db, params):
 
 
 def activity(db, admin, params):
+    """Return the paged platform activity feed."""
+
     def event(id_, kind, title, subject, at):
         return select(
             cast(id_, String).label("id"),

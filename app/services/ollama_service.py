@@ -10,18 +10,24 @@ from app.core.config import settings
 
 
 class OllamaServiceError(Exception):
+    """Raised when the Ollama language model cannot be reached or returns an invalid response."""
+
     pass
 
 
 class OllamaService:
+    """Async client for the Ollama language model used by AI support."""
+
     def __init__(self):
         self.client = None
 
     @property
     def model(self):
+        """Return the configured Ollama model name."""
         return settings.ollama_model
 
     def http(self):
+        """Return the shared HTTP client, creating it on first use."""
         if self.client is None or self.client.is_closed:
             try:
                 verify = (
@@ -43,11 +49,13 @@ class OllamaService:
         return self.client
 
     async def close(self):
+        """Close the shared HTTP client."""
         if self.client is not None:
             await self.client.aclose()
             self.client = None
 
     async def available(self):
+        """Return whether Ollama is reachable and the configured model is installed."""
         try:
             response = await self.http().get("/api/tags", timeout=2)
             response.raise_for_status()
@@ -61,6 +69,7 @@ class OllamaService:
     async def chat(self, messages, schema=None):
         # A UTF-8 byte ceiling is deliberately conservative for this small
         # context. Trim oldest history, never the current user or system message.
+        """Send chat messages to Ollama, optionally constrained to a JSON schema, and return the reply."""
         messages = list(messages)
         budget = settings.ollama_num_ctx - settings.ollama_num_predict - 256
         overhead = len(json.dumps(schema or {}).encode())
@@ -107,6 +116,7 @@ class OllamaService:
             raise OllamaServiceError("Inference is unavailable") from exc
 
     async def generate_response(self, message: str) -> str:
+        """Return a plain support reply to a single message."""
         return await self.chat(
             [
                 {

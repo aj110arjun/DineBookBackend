@@ -14,6 +14,7 @@ from app.services.admin_accounts import (
 
 
 def parse_args() -> argparse.Namespace:
+    """Parse the command-line arguments for provisioning an administrator."""
     parser = argparse.ArgumentParser(description="Provision a DineBook administrator.")
     parser.add_argument("--name", required=True, help="Administrator display name")
     parser.add_argument("--email", required=True, help="Administrator email address")
@@ -21,6 +22,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    """Create or update an administrator account from the command line and return the exit code."""
     args = parse_args()
     password = getpass.getpass("Admin password: ")
     confirmation = getpass.getpass("Confirm admin password: ")

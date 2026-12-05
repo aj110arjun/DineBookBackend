@@ -1,3 +1,5 @@
+"""FastAPI application: security headers, origin checks, CORS, background workers and router registration."""
+
 import asyncio
 import contextlib
 import logging
@@ -120,6 +122,7 @@ from app.routers.restaurants.table_queue import (
 
 @asynccontextmanager
 async def lifespan(app):
+    """Run the reservation-expiry and table-queue background workers for the lifetime of the app."""
     tasks = []
     if settings.reservation_expiry_interval_seconds > 0:
         tasks.append(asyncio.create_task(run_expiry_loop(), name="reservation-hold-expiry"))
@@ -150,6 +153,7 @@ async def integrity_error_handler(request: Request, exc: IntegrityError) -> JSON
 
 
 def apply_security_headers(response, request_id: str, duration_ms: float) -> None:
+    """Add security, request-id and timing headers to an outgoing response."""
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -165,6 +169,7 @@ def apply_security_headers(response, request_id: str, duration_ms: float) -> Non
 
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
+    """Reject untrusted cross-origin writes and apply security headers to every response."""
     started_at = time.perf_counter()
     request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
     request.state.request_id = request_id
@@ -336,4 +341,5 @@ app.include_router(manager_ai_router)
 
 @app.get("/api/health", tags=["health"])
 def health_check() -> dict[str, str]:
+    """Report that the API process is up (used by load balancers and uptime checks)."""
     return {"status": "ok"}

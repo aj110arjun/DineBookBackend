@@ -18,18 +18,23 @@ from app.schemas.ai_chat import AIAnswer, AIChatResponse
 
 
 def now():
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 def aware(value):
+    """Return ``value`` as an aware datetime, treating naive values as UTC."""
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 class ConversationRepository:
+    """Database access for one customer's AI conversations, always scoped to that customer."""
+
     def __init__(self, bind, user_id):
         self.bind, self.user_id = bind, user_id
 
     def owned(self, db, conversation_id, lock=False):
+        """Return the conversation if it belongs to this customer, optionally locked, or raise 404."""
         query = db.query(Conversation).filter(
             Conversation.id == conversation_id,
             Conversation.user_id == self.user_id,
@@ -42,9 +47,11 @@ class ConversationRepository:
 
     @staticmethod
     def view(row):
+        """Serialise a conversation for the conversation list."""
         return {key: getattr(row, key) for key in ("id", "title", "language", "created_at", "updated_at")}
 
     def create(self, language):
+        """Create a conversation, purging expired ones and enforcing the per-customer limit."""
         with Session(self.bind, expire_on_commit=False) as db:
             self.purge(db)
             if db.query(Conversation).filter(Conversation.user_id == self.user_id).count() >= 20:
@@ -55,6 +62,7 @@ class ConversationRepository:
             return self.view(row)
 
     def purge(self, db):
+        """Delete this customer's expired conversations."""
         ids = [
             row.id
             for row in db.query(Conversation.id)
@@ -68,12 +76,14 @@ class ConversationRepository:
 
     @staticmethod
     def delete_ids(db, ids):
+        """Delete conversations and all their turns and messages."""
         if ids:
             db.query(Message).filter(Message.conversation_id.in_(ids)).delete(synchronize_session=False)
             db.query(Turn).filter(Turn.conversation_id.in_(ids)).delete(synchronize_session=False)
             db.query(Conversation).filter(Conversation.id.in_(ids)).delete(synchronize_session=False)
 
     def list(self):
+        """List this customer's conversations, newest first."""
         with Session(self.bind) as db:
             self.purge(db)
             db.commit()
@@ -87,6 +97,7 @@ class ConversationRepository:
             ]
 
     def history(self, conversation_id):
+        """Return the messages of one of this customer's conversations."""
         with Session(self.bind) as db:
             conversation = self.owned(db, conversation_id)
             rows = (
@@ -111,6 +122,7 @@ class ConversationRepository:
             }
 
     def delete(self, conversation_id):
+        """Delete one of this customer's conversations unless a turn is in progress."""
         with Session(self.bind) as db:
             row = self.owned(db, conversation_id, lock=True)
             if row.lease_until and aware(row.lease_until) > now():
@@ -120,6 +132,7 @@ class ConversationRepository:
 
     @staticmethod
     def response(message):
+        """Build the API response for a stored assistant message."""
         return AIChatResponse(
             **AIAnswer.model_validate(message.answer).model_dump(),
             conversation_id=message.conversation_id,
@@ -128,6 +141,7 @@ class ConversationRepository:
         )
 
     def begin(self, conversation_id, payload):
+        """Start a turn: take the conversation lease and store the customer's message, or replay a finished turn."""
         with Session(self.bind, expire_on_commit=False) as db:
             conversation = self.owned(db, conversation_id, lock=True)
             turn = (
@@ -222,6 +236,7 @@ class ConversationRepository:
             return {"turn_id": turn_id, "history": history, "language": language, "previous": previous}
 
     def finish(self, conversation_id, turn_id, answer, plan):
+        """Store the assistant's answer, complete the turn and release the lease."""
         with Session(self.bind, expire_on_commit=False) as db:
             row = self.owned(db, conversation_id, lock=True)
             if row.lease_token != str(turn_id):
@@ -243,6 +258,7 @@ class ConversationRepository:
             return self.response(message)
 
     def fail(self, conversation_id, turn_id, code):
+        """Mark a turn as failed and release the lease."""
         with Session(self.bind) as db:
             row = (
                 db.query(Conversation)

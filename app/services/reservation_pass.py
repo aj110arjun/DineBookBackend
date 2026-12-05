@@ -18,6 +18,7 @@ def _money(value) -> str:
 
 def build_reservation_pass_png(item, restaurant, customer, tables, reservation_code) -> bytes:
     # Keep this payload compatible with the manager's pass scanner.
+    """Render a reservation pass with a QR code as a PNG image."""
     qr = qrcode.QRCode(box_size=4, border=4)
     qr.add_data(json.dumps({"reservation_id": str(item.id)}, separators=(",", ":")))
     qr.make(fit=True)

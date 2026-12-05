@@ -1,11 +1,11 @@
+"""Request and response schemas for customer AI support."""
+
 import re
 import uuid
 from datetime import date, datetime, time
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-from app.models.customer_ai import AIMessageSender
 
 Language = Literal["auto", "en", "ml", "hi"]
 Action = Literal[
@@ -25,14 +25,20 @@ Action = Literal[
 
 
 class StrictModel(BaseModel):
+    """Base model that rejects unknown fields."""
+
     model_config = ConfigDict(extra="forbid")
 
 
 class AIConversationCreate(StrictModel):
+    """Request body for starting an AI support conversation."""
+
     language: Language = "auto"
 
 
 class AIChatRequest(StrictModel):
+    """Request body for one AI support message."""
+
     message: str = Field(min_length=1, max_length=1000)
     client_message_id: uuid.UUID = Field(default_factory=uuid.uuid4)
     language: Language = "auto"
@@ -51,6 +57,8 @@ class AIChatRequest(StrictModel):
 
 
 class AIPlan(StrictModel):
+    """The structured action the assistant plans to take for a message."""
+
     action: Action = "faq"
     resource_id: uuid.UUID | None = None
     source: Literal["reservation", "order", "wallet"] = "reservation"
@@ -70,12 +78,16 @@ class AIPlan(StrictModel):
 
 
 class AISource(StrictModel):
+    """A knowledge-base source the assistant cited."""
+
     id: str
     title: str
     href: str
 
 
 class AICard(StrictModel):
+    """A structured card the assistant attaches to an answer (for example a reservation)."""
+
     title: str
     kind: str
     fields: dict[str, str]
@@ -84,6 +96,8 @@ class AICard(StrictModel):
 
 
 class AIAnswer(StrictModel):
+    """The assistant's answer with its cards, sources and escalation hints."""
+
     reply: str
     language: Literal["en", "ml", "hi"]
     cards: list[AICard] = Field(default_factory=list)
@@ -94,22 +108,18 @@ class AIAnswer(StrictModel):
 
 
 class AIChatResponse(AIAnswer):
+    """An assistant answer together with its conversation, turn and message ids."""
+
     conversation_id: uuid.UUID
     turn_id: uuid.UUID
     message_id: uuid.UUID
 
 
 class AIConversationView(StrictModel):
+    """Summary of an AI support conversation for the conversation list."""
+
     id: uuid.UUID
     title: str
     language: Language
     created_at: datetime
     updated_at: datetime
-
-
-class AIMessageView(StrictModel):
-    id: uuid.UUID
-    sender: AIMessageSender
-    content: str
-    created_at: datetime
-    answer: AIAnswer | None = None

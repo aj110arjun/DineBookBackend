@@ -1,3 +1,5 @@
+"""Customer transaction history across reservations, orders and wallet entries."""
+
 from datetime import date
 
 import uuid
@@ -28,6 +30,7 @@ router = APIRouter(prefix="/api/customer", tags=["customer transactions"])
 
 
 def transaction_status(value: WalletTransaction) -> str:
+    """Return the display status of a wallet transaction."""
     if value.transaction_type == WalletTransactionType.REFUND:
         return WalletEntryStatus.REFUNDED.value
     return WalletEntryStatus.CREDITED.value if value.amount > 0 else WalletEntryStatus.DEBITED.value
@@ -197,6 +200,7 @@ def customer_transaction_details(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Return one reservation, order or wallet transaction of the signed-in customer."""
     transaction_type = transaction_type.replace("-", "_").upper()
     if transaction_type == TransactionFilterType.RESERVATION_FEE:
         item = (

@@ -39,10 +39,12 @@ PAYMENT_SOURCES = tuple(source.value for source in PaymentSource)
 
 
 def percent(numerator, denominator):
+    """Return ``numerator`` as a percentage of ``denominator``, or zero."""
     return money(Decimal(numerator) * 100 / Decimal(denominator)) if denominator else Decimal("0.00")
 
 
 def metric(current, previous):
+    """Return a metric with its previous value and percentage change."""
     current, previous = money(current), money(previous)
     return {
         "value": current,
@@ -54,6 +56,7 @@ def metric(current, previous):
 
 
 def utc_bounds(start: date, end: date):
+    """Return the UTC start and end instants for a date range in the restaurant time zone."""
     return (
         datetime.combine(start, time.min, RESTAURANT_TIMEZONE).astimezone(timezone.utc),
         datetime.combine(end + timedelta(days=1), time.min, RESTAURANT_TIMEZONE).astimezone(timezone.utc),
@@ -554,6 +557,7 @@ def _live(db, rid, now):
 
 
 def dashboard(db: Session, restaurant, manager, params: DashboardQuery, *, now=None) -> DashboardResponse:
+    """Build the manager dashboard for the restaurant and period."""
     start, end = params.start_date, params.end_date
     days = (end - start).days + 1
     previous_start, previous_end = start - timedelta(days=days), start - timedelta(days=1)

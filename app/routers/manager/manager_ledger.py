@@ -1,3 +1,5 @@
+"""Manager restaurant ledger: on-screen report and PDF, Excel or CSV export."""
+
 from typing import Annotated
 from contextlib import contextmanager
 
@@ -18,6 +20,7 @@ router = APIRouter(prefix="/api/manager/ledger", tags=["manager restaurant ledge
 
 @contextmanager
 def ledger_scope(manager, db):
+    """Yield a read-only, repeatable-read session and the manager's restaurant for building ledger reports."""
     owner, bind = manager.id, db.get_bind()
     db.rollback()  # Release the authentication transaction before the report snapshot.
     with Session(bind, autoflush=False) as read:
@@ -37,6 +40,7 @@ def restaurant_ledger(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ):
+    """Return the restaurant ledger for the selected period."""
     response.headers["Cache-Control"] = "no-store"
     with ledger_scope(manager, db) as (read, restaurant):
         return ledger_report(read, restaurant, params)
@@ -48,6 +52,7 @@ def download_ledger(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ):
+    """Download the restaurant ledger as a PDF, Excel or CSV file."""
     with ledger_scope(manager, db) as (read, restaurant):
         report = ledger_report(read, restaurant, params, export=True)
     body, content_type = export_ledger(report, params.format)

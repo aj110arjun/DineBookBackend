@@ -28,10 +28,13 @@ from app.db.database import Base
 
 
 def now_utc() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 class CampaignType(str, Enum):
+    """Kind of promotional campaign (for example a discount or an announcement)."""
+
     FESTIVAL = "FESTIVAL"
     SEASONAL = "SEASONAL"
     WEEKEND = "WEEKEND"
@@ -41,6 +44,8 @@ class CampaignType(str, Enum):
 
 
 class CampaignStatus(str, Enum):
+    """Lifecycle status of a promotional campaign."""
+
     SCHEDULED = "SCHEDULED"
     ACTIVE = "ACTIVE"
     EXPIRED = "EXPIRED"
@@ -48,6 +53,8 @@ class CampaignStatus(str, Enum):
 
 
 class PromotionalCampaign(Base):
+    """An admin- or manager-created promotion shown to customers for a limited period."""
+
     __tablename__ = "promotional_campaigns"
     __table_args__ = (
         CheckConstraint("expires_at > starts_at", name="ck_promotional_campaigns_window"),
@@ -118,4 +125,5 @@ class PromotionalCampaign(Base):
 
     @property
     def has_discount(self) -> bool:
+        """Return whether the campaign carries a discount."""
         return self.discount_type is not None and self.discount_value is not None

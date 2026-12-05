@@ -41,10 +41,12 @@ SUMMARY = [
 
 
 def source_name(source):
+    """Return the display name of a ledger source type."""
     return "Commission settlement" if source == "COMMISSION_SETTLEMENT" else SOURCES.get(source, source)
 
 
 def rows(report):
+    """Yield the ledger entries as rows for export."""
     for entry in report.items:
         yield [
             entry.occurred_at.astimezone(RESTAURANT_TIMEZONE),
@@ -62,6 +64,7 @@ def rows(report):
 
 
 def ledger_pdf(report):
+    """Render the admin ledger as a PDF document."""
     pages = [report.items[index : index + 8] for index in range(0, len(report.items), 8)] or [[]]
     streams = []
     widths = [94, 116, 135, 72, 72, 72, 72, 72, 72]
@@ -170,6 +173,7 @@ def ledger_pdf(report):
 
 
 def export_ledger(report, format):
+    """Render the admin ledger as CSV, Excel or PDF and return the bytes and content type."""
     options = dict(
         title="DineBook Platform Ledger",
         entity_name="All DineBook restaurants",

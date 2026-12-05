@@ -49,14 +49,17 @@ RELEASED_RESERVATION_STATUSES = (
 
 
 def utcnow() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 def as_utc(value: datetime) -> datetime:
+    """Return ``value`` as an aware UTC datetime."""
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def money(value: Decimal | int | float | str | None) -> Decimal:
+    """Round a value to two decimal places as money."""
     return Decimal(str(value or 0)).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
@@ -92,6 +95,7 @@ def campaign_discount(campaign: PromotionalCampaign, amount: Decimal) -> Decimal
 
 
 def public_data(campaign: PromotionalCampaign, now: datetime, restaurant_name: str | None = None) -> dict[str, Any]:
+    """Serialise a campaign for customers, with its phase and countdown fields."""
     return {
         "id": str(campaign.id),
         "title": campaign.title,
@@ -117,6 +121,7 @@ def public_data(campaign: PromotionalCampaign, now: datetime, restaurant_name: s
 def managed_data(
     campaign: PromotionalCampaign, now: datetime, restaurant_name: str | None, redemptions: int
 ) -> dict[str, Any]:
+    """Serialise a campaign for administrators and managers, with status and redemption count."""
     return {
         **public_data(campaign, now, restaurant_name),
         "is_active": campaign.is_active,
@@ -188,6 +193,7 @@ def list_visible_campaigns(
 
 
 def get_visible_campaign(db: Session, campaign_id: uuid.UUID, now: datetime | None = None) -> dict[str, Any]:
+    """Return a campaign customers may see, or raise 404."""
     now = now or utcnow()
     row = _visible_query(db).filter(PromotionalCampaign.id == campaign_id).first()
     if row is None:
@@ -203,12 +209,15 @@ def get_visible_campaign(db: Session, campaign_id: uuid.UUID, now: datetime | No
 
 @dataclass(frozen=True)
 class AppliedCampaign:
+    """A campaign applied to a booking fee, with the discount and resulting fee."""
+
     campaign: PromotionalCampaign
     fee_before_discount: Decimal
     discount_amount: Decimal
 
     @property
     def fee_after_discount(self) -> Decimal:
+        """Return the booking fee after the campaign discount."""
         return money(self.fee_before_discount - self.discount_amount)
 
 
@@ -317,10 +326,12 @@ class CampaignScope:
 
     @property
     def is_admin(self) -> bool:
+        """Return whether the scope covers all restaurants (administrator)."""
         return self.restaurant_id is None
 
 
 def manager_scope(db: Session, manager: User) -> CampaignScope:
+    """Return the campaign scope of a manager (their restaurant only)."""
     restaurant_id = db.query(Restaurant.id).filter(Restaurant.manager_id == manager.id).scalar()
     if restaurant_id is None:
         raise HTTPException(status_code=404, detail="No restaurant is linked to this account.")
@@ -328,6 +339,7 @@ def manager_scope(db: Session, manager: User) -> CampaignScope:
 
 
 def admin_scope(admin: User) -> CampaignScope:
+    """Return the campaign scope of an administrator (all restaurants)."""
     return CampaignScope(actor=admin, restaurant_id=None)
 
 
@@ -366,6 +378,7 @@ def list_managed_campaigns(
     page: int,
     page_size: int,
 ) -> dict[str, Any]:
+    """List the campaigns in a scope with filters and pagination."""
     now = utcnow()
     query = _scoped(db, scope)
     if scope.is_admin and restaurant_id is not None:
@@ -420,6 +433,7 @@ def _owned(db: Session, scope: CampaignScope, campaign_id: uuid.UUID, *, lock: b
 
 
 def managed_campaign(db: Session, scope: CampaignScope, campaign_id: uuid.UUID) -> dict[str, Any]:
+    """Return one campaign in a scope."""
     campaign = _owned(db, scope, campaign_id)
     return _managed_response(db, campaign)
 
@@ -495,6 +509,7 @@ def _commit(db: Session) -> None:
 
 
 def create_campaign(db: Session, scope: CampaignScope, payload: CampaignCreate) -> dict[str, Any]:
+    """Create a campaign in a scope."""
     data = payload.model_dump(exclude={"restaurant_id"})
     if scope.is_admin:
         restaurant_id = payload.restaurant_id
@@ -522,6 +537,7 @@ def create_campaign(db: Session, scope: CampaignScope, payload: CampaignCreate) 
 def update_campaign(
     db: Session, scope: CampaignScope, campaign_id: uuid.UUID, payload: CampaignUpdate
 ) -> dict[str, Any]:
+    """Update a campaign in a scope."""
     changes = payload.model_dump(exclude_unset=True)
     campaign = _owned(db, scope, campaign_id, lock=True)
     if "restaurant_id" in changes:
@@ -550,6 +566,7 @@ def update_campaign(
 
 
 def delete_campaign(db: Session, scope: CampaignScope, campaign_id: uuid.UUID) -> None:
+    """Delete a campaign in a scope and its banner."""
     campaign = _owned(db, scope, campaign_id, lock=True)
     used = db.query(Reservation.id).filter(Reservation.campaign_id == campaign.id).first()
     if used is not None:
@@ -575,6 +592,7 @@ def _cleanup_banner(public_id: str | None) -> None:
 
 
 def replace_banner(db: Session, scope: CampaignScope, campaign_id: uuid.UUID, image: UploadFile) -> dict[str, Any]:
+    """Upload a campaign banner and replace the old one."""
     from app.core.cloudinary import upload_file
     from app.services.customer_profile import validated_avatar
 
@@ -615,6 +633,7 @@ def replace_banner(db: Session, scope: CampaignScope, campaign_id: uuid.UUID, im
 
 
 def remove_banner(db: Session, scope: CampaignScope, campaign_id: uuid.UUID) -> dict[str, Any]:
+    """Remove a campaign's banner."""
     campaign = _owned(db, scope, campaign_id, lock=True)
     public_id = campaign.banner_public_id
     campaign.banner_image_url = None
@@ -639,6 +658,7 @@ def quote_campaign(
     campaign_id: uuid.UUID | None,
     campaign_code: str | None,
 ) -> dict[str, Any]:
+    """Price a booking fee with a campaign for a customer, checking eligibility and limits."""
     from app.models.dining import DiningTable
     from app.services.reservation_pricing import reservation_fee_quote
 

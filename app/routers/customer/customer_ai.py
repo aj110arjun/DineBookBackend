@@ -31,12 +31,15 @@ router = APIRouter(prefix="/api/customer/ai", tags=["customer AI support"])
 
 @dataclass(frozen=True)
 class CustomerContext:
+    """Identity and database binding of the customer using AI support, captured once per request."""
+
     user_id: uuid.UUID
     token: str
     bind: object
 
 
 def support_customer(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)):
+    """Authenticate the customer for AI support and capture what later threads need to re-check access."""
     try:
         uid = uuid.UUID(decode_access_token(token or "").get("sub", ""))
     except (ValueError, TypeError, AttributeError):
@@ -53,15 +56,18 @@ def support_customer(token: str | None = Cookie(default=None, alias=ACCESS_COOKI
 
 
 def reauthorize(context):
+    """Re-check that the customer session is still valid before long-running AI work writes results."""
     with Session(context.bind) as db:
         current_customer(token=context.token, db=db)
 
 
 def repository(context):
+    """Return the conversation store for the customer in ``context``."""
     return ConversationRepository(context.bind, context.user_id)
 
 
 def storage_ready(context):
+    """Return whether the AI support tables are reachable."""
     try:
         with Session(context.bind) as db:
             db.execute(select(CustomerAIConversation.id).limit(1))
@@ -72,6 +78,7 @@ def storage_ready(context):
 
 @router.get("/status")
 async def support_status(context=Depends(support_customer)):
+    """Report whether customer AI support is enabled and its storage and model are ready."""
     return {
         "enabled": True,
         "ready": await run_in_threadpool(storage_ready, context),
@@ -85,6 +92,7 @@ async def support_status(context=Depends(support_customer)):
 
 @router.post("/conversations", response_model=AIConversationView, status_code=201)
 def create_conversation(payload: AIConversationCreate, context=Depends(support_customer)):
+    """Start a new AI support conversation for the customer."""
     try:
         return repository(context).create(payload.language)
     except SQLAlchemyError as exc:
@@ -93,6 +101,7 @@ def create_conversation(payload: AIConversationCreate, context=Depends(support_c
 
 @router.get("/conversations", response_model=list[AIConversationView])
 def list_conversations(context=Depends(support_customer)):
+    """List the customer's AI support conversations."""
     try:
         return repository(context).list()
     except SQLAlchemyError as exc:
@@ -101,6 +110,7 @@ def list_conversations(context=Depends(support_customer)):
 
 @router.get("/conversations/{conversation_id}")
 def conversation_history(conversation_id: uuid.UUID, context=Depends(support_customer)):
+    """Return the messages of one of the customer's AI support conversations."""
     try:
         return repository(context).history(conversation_id)
     except SQLAlchemyError as exc:
@@ -109,6 +119,7 @@ def conversation_history(conversation_id: uuid.UUID, context=Depends(support_cus
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
 def delete_conversation(conversation_id: uuid.UUID, context=Depends(support_customer)):
+    """Delete one of the customer's AI support conversations."""
     try:
         repository(context).delete(conversation_id)
     except SQLAlchemyError as exc:
@@ -117,6 +128,7 @@ def delete_conversation(conversation_id: uuid.UUID, context=Depends(support_cust
 
 
 async def run_turn(context, conversation_id, payload):
+    """Run one AI support turn for a message, limited by a global concurrency slot."""
     if not _turn_slots.acquire(blocking=False):
         raise HTTPException(
             429, "Support is preparing another reply. Please try again shortly.", headers={"Retry-After": "3"}
@@ -160,11 +172,13 @@ async def run_turn(context, conversation_id, payload):
 
 @router.post("/conversations/{conversation_id}/messages", response_model=AIChatResponse)
 async def send_message(conversation_id: uuid.UUID, payload: AIChatRequest, context=Depends(support_customer)):
+    """Send a message to an AI support conversation and return the assistant's answer."""
     return await run_turn(context, conversation_id, payload)
 
 
 @router.post("/chat", response_model=AIChatResponse)
 async def customer_ai_chat(payload: AIChatRequest, context=Depends(support_customer)):
+    """Answer a single AI support question by starting a new conversation."""
     conversation = await run_in_threadpool(
         create_conversation, AIConversationCreate(language=payload.language), context
     )
@@ -172,6 +186,7 @@ async def customer_ai_chat(payload: AIChatRequest, context=Depends(support_custo
 
 
 def event(name, data):
+    """Format one server-sent event with a JSON payload."""
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n\n"
 
 
@@ -179,6 +194,8 @@ def event(name, data):
 async def stream_message(
     conversation_id: uuid.UUID, payload: AIChatRequest, request: Request, context=Depends(support_customer)
 ):
+    """Send a message and stream the AI support answer back as server-sent events."""
+
     async def generate():
         task = asyncio.create_task(run_turn(context, conversation_id, payload))
         try:

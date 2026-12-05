@@ -1,3 +1,5 @@
+"""Food order model and its status, service-type and source enums."""
+
 import uuid
 from typing import TYPE_CHECKING
 from datetime import datetime, timezone
@@ -26,10 +28,13 @@ from app.models.payment_values import PaymentMethod, PaymentStatus
 
 
 def now_utc() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 class OrderStatus(str, Enum):
+    """Lifecycle status of a food order."""
+
     PLACED = "PLACED"
     ACCEPTED = "ACCEPTED"
     PREPARING = "PREPARING"
@@ -41,11 +46,15 @@ class OrderStatus(str, Enum):
 
 
 class OrderServiceType(str, Enum):
+    """How an order is served (for example dine-in or takeaway)."""
+
     DINE_IN = "DINE_IN"
     TAKEAWAY = "TAKEAWAY"
 
 
 class OrderSource(str, Enum):
+    """Where an order came from (pre-order, reservation, walk-in and so on)."""
+
     PREORDER = "PREORDER"
     RESERVATION = "RESERVATION"
     SPOT = "SPOT"
@@ -58,13 +67,11 @@ ACTIVE_ORDER_STATUSES = (
     OrderStatus.PREPARING,
     OrderStatus.READY,
 )
-TERMINAL_ORDER_STATUSES = (
-    OrderStatus.CANCELLED,
-    OrderStatus.REJECTED,
-)
 
 
 class FoodOrder(Base):
+    """A food order with its items snapshot, pricing, payment and kitchen status."""
+
     __tablename__ = "food_orders"
     __table_args__ = (
         UniqueConstraint("customer_id", "idempotency_key", name="uq_food_orders_customer_idempotency_key"),

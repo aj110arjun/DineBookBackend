@@ -15,10 +15,12 @@ EXPORT_LIMIT = 50_000
 
 
 def money(value):
+    """Round a value to two decimal places as money."""
     return Decimal(value or 0).quantize(Decimal("0.01"))
 
 
 def ledger_reference(source_type, source_id):
+    """Return a human-readable reference for a ledger source, such as ``ORD-…``."""
     prefix = {
         PaymentSource.FOOD_ORDER.value: "ORD",
         PaymentSource.RESERVATION_FEE.value: "RES",
@@ -28,6 +30,7 @@ def ledger_reference(source_type, source_id):
 
 
 def ledger_report(db, restaurant, params, *, export=False, now=None):
+    """Build the restaurant ledger report for the period."""
     pc = PlatformCommission
     scope = (pc.restaurant_id == restaurant.id, pc.source_type.in_(PAYMENT_SOURCES))
     captures = select(

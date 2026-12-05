@@ -1,3 +1,5 @@
+"""Request and response schemas for the manager profile and restaurant details."""
+
 from datetime import date, datetime
 import uuid
 
@@ -17,11 +19,15 @@ class ManagerProfileUpdate(CustomerProfileUpdate):
 class ManagerDetails(CustomerResponse):
     # Read the stored account address as-is; only editable contact emails need
     # fresh validation. Legacy/dev accounts must not fail response serialization.
+    """Manager profile fields returned by the API."""
+
     email: str
     updated_at: datetime
 
 
 class RestaurantProfileUpdate(BaseModel):
+    """Request body for updating the restaurant's public details."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=2, max_length=255)
@@ -79,6 +85,8 @@ class RestaurantProfileUpdate(BaseModel):
 
 
 class ProfileDocument(BaseModel):
+    """A registration document listed on the manager profile."""
+
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     document_type: RestaurantDocumentType
@@ -87,11 +95,15 @@ class ProfileDocument(BaseModel):
 
 
 class OperatingPeriod(BaseModel):
+    """One opening period shown on the restaurant profile."""
+
     opens: str
     closes: str
 
 
 class RestaurantOperation(BaseModel):
+    """Whether the restaurant is open now and today's opening periods."""
+
     date: date
     timezone: str
     is_open_now: bool | None
@@ -100,6 +112,8 @@ class RestaurantOperation(BaseModel):
 
 
 class RestaurantDetails(BaseModel):
+    """Restaurant details shown on the manager profile."""
+
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     name: str
@@ -122,5 +136,7 @@ class RestaurantDetails(BaseModel):
 
 
 class ManagerProfileResponse(BaseModel):
+    """Response body of the manager profile endpoints."""
+
     manager: ManagerDetails
     restaurant: RestaurantDetails | None

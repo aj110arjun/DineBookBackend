@@ -1,3 +1,5 @@
+"""Per-IP rate limiting backed by the database, plus structured request logging."""
+
 from __future__ import annotations
 
 import hashlib
@@ -27,6 +29,8 @@ RATE_WINDOW_SECONDS = 60
 
 @dataclass(frozen=True)
 class RateLimit:
+    """A named rate-limit bucket and its per-window request allowance."""
+
     name: str
     limit: int
 

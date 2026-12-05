@@ -12,6 +12,7 @@ from app.services.customer_ai_conversations import ConversationRepository, now
 
 
 def purge_expired(bind, execute=False, limit=500):
+    """Delete expired AI conversations in batches and return how many were (or would be) removed."""
     with Session(bind) as db:
         rows = (
             db.query(CustomerAIConversation.id)

@@ -1,3 +1,5 @@
+"""Documents uploaded with a manager's restaurant application."""
+
 import enum
 import uuid
 
@@ -11,6 +13,8 @@ from app.db.database import Base
 
 
 class RestaurantDocumentType(str, enum.Enum):
+    """Kind of registration document."""
+
     FSSAI_LICENSE = "FSSAI_LICENSE"
     BUSINESS_REGISTRATION = "BUSINESS_REGISTRATION"
     GST_CERTIFICATE = "GST_CERTIFICATE"
@@ -19,6 +23,8 @@ class RestaurantDocumentType(str, enum.Enum):
 
 
 class RestaurantDocument(Base):
+    """A registration document stored in Cloudinary for admin review."""
+
     __tablename__ = "restaurant_documents"
     __table_args__ = (
         Index(

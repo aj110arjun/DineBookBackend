@@ -1,3 +1,7 @@
+"""Food orders and coupons: customer checkout, reservation orders, walk-in orders, kitchen status changes and coupon
+management.
+"""
+
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -69,6 +73,7 @@ def record_order_event(
     actor: User | None = None,
     reason: str | None = None,
 ) -> None:
+    """Write an order status change to the realtime event stream."""
     data = {
         "status": order.status,
         "payment_status": order.payment_status,
@@ -90,12 +95,14 @@ def record_order_event(
 
 
 def send_placed_order_to_kitchen(db: Session, order: FoodOrder, actor: User) -> None:
+    """Accept a placed order so it appears in the kitchen queue, and notify staff."""
     order.status = OrderStatus.ACCEPTED
     order.accepted_at = datetime.now(timezone.utc)
     record_order_event(db, order, OrderStatus.PLACED, actor)
 
 
 def reverse_offer_redemption(db: Session, order: FoodOrder) -> None:
+    """Mark an order's coupon redemptions as reversed and release their usage."""
     redemptions = (
         db.query(OfferRedemption)
         .filter(OfferRedemption.order_id == order.id, OfferRedemption.status == OfferRedemptionStatus.APPLIED)
@@ -117,6 +124,7 @@ def customer_order_tax_rate(customer: User = Depends(current_customer)) -> dict:
 
 
 def utc_instant(value: datetime | None) -> datetime | None:
+    """Return ``value`` as an aware UTC datetime, treating naive values as UTC."""
     if value is None:
         return None
     return value.replace(tzinfo=timezone.utc) if value.utcoffset() is None else value.astimezone(timezone.utc)
@@ -136,6 +144,7 @@ def calculate_offer_discount(offer: FoodOrderOffer, eligible_subtotal: Decimal) 
 
 
 def customer_offer_uses(db: Session, offer_id: uuid.UUID, customer_id: uuid.UUID) -> int:
+    """Return how many times a customer has used an offer, including uses held by active reservations."""
     redemptions = (
         db.query(OfferRedemption.id)
         .filter(
@@ -183,20 +192,24 @@ def select_cart_offer(
     lock: bool = False,
     strict: bool = True,
 ) -> CartOfferPricing:
-    """Choose one winning offer per item; previews never consume a redemption."""
+    """Price a cart with an optional coupon; previews never consume a redemption."""
     normalized_code = (code or "").strip().upper()
-    query = db.query(FoodOrderOffer).filter(FoodOrderOffer.restaurant_id == restaurant_id)
-    if normalized_code:
-        query = query.filter(func.upper(FoodOrderOffer.code) == normalized_code)
-    else:
-        query = query.filter(
-            FoodOrderOffer.application_mode == OfferApplicationMode.AUTOMATIC, FoodOrderOffer.is_active.is_(True)
+    if not normalized_code:
+        # Discounts only come from coupon codes; without one the cart is priced as-is.
+        return CartOfferPricing()
+    query = (
+        db.query(FoodOrderOffer)
+        .filter(
+            FoodOrderOffer.restaurant_id == restaurant_id,
+            FoodOrderOffer.application_mode == OfferApplicationMode.COUPON,
+            func.upper(FoodOrderOffer.code) == normalized_code,
         )
-    query = query.order_by(FoodOrderOffer.id)
+        .order_by(FoodOrderOffer.id)
+    )
     if lock:
         query = query.with_for_update()
     candidates = query.all()
-    if normalized_code and not candidates:
+    if not candidates:
         raise HTTPException(status_code=422, detail="Coupon code was not found.")
     pricing = CartOfferPricing()
     line_totals = {
@@ -237,12 +250,10 @@ def select_cart_offer(
         elif base < Decimal(offer.minimum_subtotal):
             reason = "Eligible items do not meet the minimum subtotal."
         discount = calculate_offer_discount(offer, base) if reason is None else Decimal("0.00")
-        if normalized_code and reason:
+        if reason:
             if strict:
                 raise HTTPException(status_code=422, detail=reason)
             return CartOfferPricing(eligible_subtotal=base, reason=reason, checked_offer=offer)
-        if reason:
-            continue
         for variant_id, amount in allocate_discount(discount, eligible_lines).items():
             previous = pricing.line_offers.get(variant_id)
             if amount > 0 and (previous is None or amount > previous[1]):
@@ -254,6 +265,7 @@ def select_cart_offer(
 def cart_offer_preview(
     db: Session, restaurant_id: uuid.UUID, quantities: dict, variants: list, customer_id: uuid.UUID, code: str | None
 ) -> dict:
+    """Price a cart with an optional coupon and return totals and per-item discounts without redeeming anything."""
     priced = [(variant, quantities[variant.id]) for variant in variants]
     pricing = select_cart_offer(db, restaurant_id, priced, customer_id, code, strict=False)
     subtotal = sum(
@@ -278,11 +290,15 @@ def cart_offer_preview(
 
 
 class OrderLineInput(BaseModel):
+    """One cart line: a menu variant and its quantity."""
+
     variant_id: uuid.UUID
     quantity: int = Field(ge=1, le=99)
 
 
 class CheckoutInput(BaseModel):
+    """Request body for a customer order placed during a seated reservation."""
+
     idempotency_key: uuid.UUID
     reservation_id: uuid.UUID | None = None
     restaurant_id: uuid.UUID | None = None
@@ -294,23 +310,31 @@ class CheckoutInput(BaseModel):
 
 
 class OfferValidationInput(BaseModel):
+    """Request body for checking a coupon against a reservation's order."""
+
     reservation_id: uuid.UUID
     items: list[OrderLineInput] = Field(min_length=1, max_length=50)
     offer_code: str | None = Field(default=None, min_length=3, max_length=40)
 
 
 class OfferPreviewInput(BaseModel):
+    """Request body for previewing a coupon against a restaurant cart."""
+
     restaurant_id: uuid.UUID
     items: list[OrderLineInput] = Field(min_length=1, max_length=50)
     offer_code: str | None = Field(default=None, min_length=3, max_length=40)
 
 
 class SpotOrderPreviewInput(BaseModel):
+    """Request body for previewing a walk-in (spot) order's totals."""
+
     items: list[OrderLineInput] = Field(min_length=1, max_length=50)
     offer_code: str | None = Field(default=None, max_length=40)
 
 
 class SpotOrderInput(SpotOrderPreviewInput):
+    """Request body for placing a walk-in (spot) order at the counter or a table."""
+
     idempotency_key: uuid.UUID
     expected_total: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
     service_type: OrderServiceType = OrderServiceType.DINE_IN
@@ -338,6 +362,8 @@ class SpotOrderInput(SpotOrderPreviewInput):
 
 
 class StatusInput(BaseModel):
+    """Request body for changing an order's status, with a reason for cancellations and rejections."""
+
     status: str = Field(pattern="^(ACCEPTED|PREPARING|READY|SERVED|COMPLETED|CANCELLED|REJECTED)$")
     reason: str | None = Field(default=None, max_length=500)
     desk_refund_confirmed: bool = False
@@ -355,6 +381,8 @@ class StatusInput(BaseModel):
 
 
 class CustomerOrderCancellation(BaseModel):
+    """Request body for a customer cancelling their own order."""
+
     reason: str = Field(min_length=1, max_length=500)
 
     @field_validator("reason")
@@ -367,8 +395,10 @@ class CustomerOrderCancellation(BaseModel):
 
 
 class OfferInput(BaseModel):
+    """Request body for creating or updating a coupon; only coupon mode is accepted."""
+
     code: str | None = Field(default=None, min_length=3, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
-    application_mode: OfferApplicationMode = OfferApplicationMode.AUTOMATIC
+    application_mode: OfferApplicationMode = OfferApplicationMode.COUPON
     discount_percent: Decimal = Field(gt=0, le=1000000)
     minimum_subtotal: Decimal = Field(default=Decimal("0.00"), ge=0)
     max_uses: int | None = Field(default=None, gt=0)
@@ -391,7 +421,9 @@ class OfferInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_rules(self):
-        if self.application_mode == OfferApplicationMode.COUPON and not self.code:
+        if self.application_mode != OfferApplicationMode.COUPON:
+            raise ValueError("Automatic offers are no longer supported. Create a coupon instead.")
+        if not self.code:
             raise ValueError("Enter a code for this coupon.")
         try:
             local_timezone = ZoneInfo(self.timezone_name) if self.timezone_name else timezone.utc
@@ -443,6 +475,7 @@ class OfferInput(BaseModel):
 
 
 def staff_restaurant(staff: User, db: Session) -> Restaurant:
+    """Return the restaurant a manager or chef works for, or raise 404."""
     owner_id = staff.manager_id or staff.id
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == owner_id).first()
     if restaurant is None:
@@ -451,6 +484,7 @@ def staff_restaurant(staff: User, db: Session) -> Restaurant:
 
 
 def can_customer_cancel_order(order: FoodOrder) -> bool:
+    """Return whether the customer may still cancel this order."""
     return order.status == OrderStatus.PLACED or (
         order.status == OrderStatus.ACCEPTED
         and order.reservation_id is not None
@@ -465,6 +499,7 @@ def order_number(order: FoodOrder) -> str:
 
 
 def serialize(order: FoodOrder, db: Session) -> dict:
+    """Serialise an order with its restaurant, items, pricing and booking reference for API responses."""
     restaurant = db.query(Restaurant).filter(Restaurant.id == order.restaurant_id).first()
     customer = db.query(User).filter(User.id == order.customer_id).first() if order.customer_id else None
     reservation = (
@@ -572,6 +607,7 @@ def serialize(order: FoodOrder, db: Session) -> dict:
 def create_reserved_order(
     reservation_id: uuid.UUID, payload: CheckoutInput, customer: User, db: Session, actor: User | None = None
 ) -> dict:
+    """Create a food order for a seated reservation, applying an optional coupon and taking payment."""
     try:
         reservation = (
             db.query(Reservation)
@@ -756,6 +792,7 @@ def create_reserved_order(
 
 @customer_router.post("")
 def checkout(payload: CheckoutInput, customer: User = Depends(current_customer), db: Session = Depends(get_db)) -> dict:
+    """Place a customer order for a seated reservation."""
     if payload.reservation_id is None:
         raise HTTPException(status_code=422, detail="A seated reservation is required to place an order.")
     return create_reserved_order(payload.reservation_id, payload, customer, db)
@@ -768,10 +805,12 @@ def create_reservation_order(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Place a customer order for one of their reservations."""
     return create_reserved_order(reservation_id, payload, customer, db)
 
 
 def reservation_orders_for_customer(reservation_id: uuid.UUID, customer: User, db: Session) -> list[dict]:
+    """Return the customer's orders for one of their reservations."""
     reservation = (
         db.query(Reservation).filter(Reservation.id == reservation_id, Reservation.user_id == customer.id).first()
     )
@@ -790,6 +829,7 @@ def reservation_orders_for_customer(reservation_id: uuid.UUID, customer: User, d
 def customer_reservation_orders(
     reservation_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> list[dict]:
+    """List the customer's orders for a reservation."""
     return reservation_orders_for_customer(reservation_id, customer, db)
 
 
@@ -797,6 +837,7 @@ def customer_reservation_orders(
 def manager_reservation_orders(
     reservation_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> list[dict]:
+    """List the orders for a reservation at the manager's restaurant."""
     restaurant = staff_restaurant(manager, db)
     reservation = (
         db.query(Reservation)
@@ -821,6 +862,7 @@ def manager_create_reservation_order(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Place an order on behalf of a guest for a reservation at the manager's restaurant."""
     restaurant = staff_restaurant(manager, db)
     reservation = (
         db.query(Reservation)
@@ -993,6 +1035,7 @@ def queue_reservation_preorder(db: Session, reservation: Reservation, manager: U
 def manager_queue_reservation_preorder(
     reservation_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Send a reservation's pre-order to the kitchen as a food order."""
     restaurant = staff_restaurant(manager, db)
     try:
         reservation = (
@@ -1034,6 +1077,7 @@ def manager_queue_reservation_preorder(
 def chef_reservation_orders(
     reservation_id: uuid.UUID, chef: User = Depends(current_chef), db: Session = Depends(get_db)
 ) -> list[dict]:
+    """List the orders for a reservation at the chef's restaurant."""
     restaurant = staff_restaurant(chef, db)
     reservation = (
         db.query(Reservation)
@@ -1052,6 +1096,8 @@ def chef_reservation_orders(
 
 
 class OrderListParams(BaseModel):
+    """Query parameters for paginated order lists."""
+
     page: int | None = Field(default=None, ge=1)
     page_size: int = Field(default=10, ge=1, le=100)
     search: str = ""
@@ -1066,6 +1112,7 @@ class OrderListParams(BaseModel):
 
 def paginated_orders(query, params: OrderListParams, db: Session) -> dict:
     # Scope is established by the caller before either aggregates or rows are read.
+    """Apply filters, sorting and pagination to an order query and serialise the page."""
     visit_date = func.coalesce(Reservation.reservation_date, func.date(FoodOrder.created_at))
     query = query.outerjoin(Reservation, Reservation.id == FoodOrder.reservation_id)
     calendar_query = query
@@ -1153,6 +1200,7 @@ def paginated_orders(query, params: OrderListParams, db: Session) -> dict:
 def customer_orders(
     customer: User = Depends(current_customer), db: Session = Depends(get_db), params: OrderListParams = Depends()
 ):
+    """List the signed-in customer's orders."""
     query = db.query(FoodOrder).filter(FoodOrder.customer_id == customer.id)
     if isinstance(params, OrderListParams) and params.page is not None:
         return paginated_orders(query, params, db)
@@ -1166,6 +1214,7 @@ def cancel_customer_order(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Cancel a customer's own order while it is still cancellable and refund any prepayment."""
     row = (
         db.query(FoodOrder)
         .filter(FoodOrder.id == order_id, FoodOrder.customer_id == customer.id)
@@ -1209,6 +1258,7 @@ def cancel_customer_order(
 
 
 def list_for_staff(staff: User, db: Session) -> list[dict]:
+    """Return every order for the staff member's restaurant."""
     restaurant = staff_restaurant(staff, db)
     rows = (
         db.query(FoodOrder).filter(FoodOrder.restaurant_id == restaurant.id).order_by(FoodOrder.created_at.desc()).all()
@@ -1217,6 +1267,7 @@ def list_for_staff(staff: User, db: Session) -> list[dict]:
 
 
 def release_order_table(db: Session, order: FoodOrder) -> None:
+    """Free the dining table held by a finished walk-in order."""
     table = (
         db.query(DiningTable)
         .filter(
@@ -1240,6 +1291,7 @@ def update_status(
     *,
     desk_refund_confirmed: bool = False,
 ) -> dict:
+    """Move an order to ``next_status`` if the transition is allowed for the caller's role."""
     restaurant = staff_restaurant(staff, db)
     row = (
         db.query(FoodOrder)
@@ -1358,6 +1410,7 @@ def update_status(
 def manager_orders(
     manager: User = Depends(current_manager), db: Session = Depends(get_db), params: OrderListParams = Depends()
 ):
+    """List orders for the manager's restaurant."""
     if isinstance(params, OrderListParams) and params.page is not None:
         restaurant = staff_restaurant(manager, db)
         return paginated_orders(db.query(FoodOrder).filter(FoodOrder.restaurant_id == restaurant.id), params, db)
@@ -1367,6 +1420,7 @@ def manager_orders(
 def spot_order_totals(
     payload: SpotOrderPreviewInput, restaurant_id: uuid.UUID, db: Session
 ) -> tuple[dict, CartOfferPricing]:
+    """Price a walk-in order's items with an optional coupon and return the snapshot and totals."""
     quantities: dict[uuid.UUID, int] = {}
     for line in payload.items:
         quantities[line.variant_id] = quantities.get(line.variant_id, 0) + line.quantity
@@ -1440,6 +1494,7 @@ def spot_order_totals(
 def manager_preview_spot_order(
     payload: SpotOrderPreviewInput, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Preview a walk-in order's totals before it is placed."""
     restaurant = staff_restaurant(manager, db)
     totals, pricing = spot_order_totals(payload, restaurant.id, db)
     totals["offer"] = offer_data(pricing.offer) if pricing.offer else None
@@ -1456,6 +1511,7 @@ def existing_spot_order(
     restaurant_id: uuid.UUID,
     db: Session,
 ) -> FoodOrder | None:
+    """Return a walk-in order already created with the same idempotency key, if any."""
     previous = (
         db.query(FoodOrder)
         .filter(
@@ -1482,6 +1538,7 @@ def existing_spot_order(
 def manager_create_spot_order(
     payload: SpotOrderInput, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Place a walk-in (spot) order; repeated requests with the same idempotency key return the first order."""
     restaurant_id = staff_restaurant(manager, db).id
     try:
         previous = existing_spot_order(payload, restaurant_id, db)
@@ -1574,6 +1631,7 @@ def manager_create_spot_order(
 def manager_update_order(
     order_id: uuid.UUID, payload: StatusInput, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Change an order's status as a manager."""
     return update_status(
         order_id,
         payload.status,
@@ -1589,6 +1647,7 @@ def manager_update_order(
 def manager_mark_order_paid(
     order_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Mark a pay-at-desk order as paid."""
     restaurant = staff_restaurant(manager, db)
     row = (
         db.query(FoodOrder)
@@ -1635,6 +1694,7 @@ def manager_offers(
     status: str | None = None,
     discount_type: str | None = Query(None, pattern="^(PERCENTAGE|FIXED)$"),
     applicability: str | None = Query(None, pattern="^(RESTAURANT|ITEMS|CATEGORIES)$"),
+    application_mode: OfferApplicationMode | None = None,
     valid_from: datetime | None = None,
     valid_to: datetime | None = None,
     sort: str = Query("created_at", pattern="^(created_at|discount_value|starts_at|ends_at)$"),
@@ -1644,6 +1704,7 @@ def manager_offers(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List the manager's coupons with search, status, type, scope, date and mode filters."""
     if (valid_from and valid_from.utcoffset() is None) or (valid_to and valid_to.utcoffset() is None):
         raise HTTPException(status_code=422, detail="Date filters must include a timezone.")
     restaurant = staff_restaurant(manager, db)
@@ -1656,6 +1717,8 @@ def manager_offers(
         query = query.filter(FoodOrderOffer.discount_type == discount_type)
     if applicability:
         query = query.filter(FoodOrderOffer.applicability == applicability)
+    if application_mode:
+        query = query.filter(FoodOrderOffer.application_mode == application_mode)
     if valid_from:
         query = query.filter(or_(FoodOrderOffer.ends_at.is_(None), FoodOrderOffer.ends_at >= valid_from))
     if valid_to:
@@ -1681,6 +1744,7 @@ def manager_offers(
 
 @manager_router.get("/offers/summary")
 def manager_offer_summary(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return coupon counts and redemption totals for the manager's restaurant."""
     restaurant = staff_restaurant(manager, db)
     rows = db.query(FoodOrderOffer).filter(FoodOrderOffer.restaurant_id == restaurant.id).all()
     return {
@@ -1695,6 +1759,7 @@ def manager_offer_summary(manager: User = Depends(current_manager), db: Session 
 def manager_offer_detail(
     offer_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one of the manager's coupons."""
     restaurant = staff_restaurant(manager, db)
     row = (
         db.query(FoodOrderOffer)
@@ -1707,6 +1772,7 @@ def manager_offer_detail(
 
 
 def offer_data(row: FoodOrderOffer) -> dict:
+    """Serialise an offer with its computed status and remaining uses."""
     now = datetime.now(timezone.utc)
     start, end = utc_instant(row.starts_at), utc_instant(row.ends_at)
     state = (
@@ -1748,6 +1814,7 @@ def offer_data(row: FoodOrderOffer) -> dict:
 
 
 def validate_offer_scope(db: Session, restaurant_id: uuid.UUID, payload: OfferInput) -> None:
+    """Check that the items or categories a coupon targets belong to the restaurant."""
     if payload.applicability == OfferApplicability.ITEMS:
         count = (
             db.query(Food.id)
@@ -1772,55 +1839,9 @@ def validate_offer_scope(db: Session, restaurant_id: uuid.UUID, payload: OfferIn
             raise HTTPException(status_code=422, detail="All selected categories must belong to your restaurant.")
 
 
-def validate_category_offer_window(
-    db: Session, restaurant_id: uuid.UUID, payload, *, exclude_id: uuid.UUID | None = None, active: bool = True
-) -> None:
-    if (
-        not active
-        or payload.application_mode != OfferApplicationMode.AUTOMATIC
-        or payload.applicability != OfferApplicability.CATEGORIES
-    ):
-        return
-    # Serialize manager writes so simultaneous requests cannot both pass the overlap check.
-    db.query(Restaurant.id).filter(Restaurant.id == restaurant_id).with_for_update().one()
-    query = db.query(FoodOrderOffer).filter(
-        FoodOrderOffer.restaurant_id == restaurant_id,
-        FoodOrderOffer.is_active.is_(True),
-        FoodOrderOffer.application_mode == OfferApplicationMode.AUTOMATIC,
-        FoodOrderOffer.applicability == OfferApplicability.CATEGORIES,
-    )
-    if exclude_id is not None:
-        query = query.filter(FoodOrderOffer.id != exclude_id)
-    if payload.starts_at:
-        query = query.filter(or_(FoodOrderOffer.ends_at.is_(None), FoodOrderOffer.ends_at >= payload.starts_at))
-    if payload.ends_at:
-        query = query.filter(or_(FoodOrderOffer.starts_at.is_(None), FoodOrderOffer.starts_at <= payload.ends_at))
-    selected = {str(value) for value in payload.eligible_category_ids}
-    for existing in query.order_by(FoodOrderOffer.id).all():
-        overlapping = selected.intersection(existing.eligible_category_ids)
-        if overlapping:
-            names = [
-                name
-                for (name,) in db.query(Category.name)
-                .filter(
-                    Category.id.in_([uuid.UUID(value) for value in overlapping]),
-                    Category.restaurant_id == restaurant_id,
-                )
-                .order_by(Category.name)
-                .all()
-            ]
-            label = ", ".join(names) or "the selected category"
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"An automatic offer for {label} already overlaps these dates: {existing.title}. "
-                    "Choose non-overlapping dates, or edit or deactivate the existing offer."
-                ),
-            )
-
-
 def apply_offer_input(row: FoodOrderOffer, payload: OfferInput) -> None:
-    row.code = payload.code.strip().upper() if payload.code else (row.code or f"AUTO-{uuid.uuid4().hex[:12].upper()}")
+    """Copy validated coupon fields from the request onto the database row."""
+    row.code = payload.code.strip().upper()
     row.application_mode = payload.application_mode
     row.title = payload.title.strip()
     row.description = payload.description.strip() if payload.description else None
@@ -1844,12 +1865,12 @@ def apply_offer_input(row: FoodOrderOffer, payload: OfferInput) -> None:
 
 @manager_router.post("/offers")
 def create_offer(payload: OfferInput, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Create a coupon for the manager's restaurant."""
     restaurant = staff_restaurant(manager, db)
     code = payload.code.strip().upper() if payload.code else None
     if payload.ends_at and payload.starts_at and payload.ends_at <= payload.starts_at:
         raise HTTPException(status_code=422, detail="Offer end time must be after its start time.")
     validate_offer_scope(db, restaurant.id, payload)
-    validate_category_offer_window(db, restaurant.id, payload)
     if (
         db.query(FoodOrderOffer.id)
         .filter(FoodOrderOffer.restaurant_id == restaurant.id, func.upper(FoodOrderOffer.code) == code)
@@ -1876,6 +1897,7 @@ def create_offer(payload: OfferInput, manager: User = Depends(current_manager), 
 def update_offer(
     offer_id: uuid.UUID, payload: OfferInput, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Update one of the manager's coupons."""
     restaurant = staff_restaurant(manager, db)
     row = (
         db.query(FoodOrderOffer)
@@ -1905,7 +1927,6 @@ def update_offer(
             status_code=409, detail="The redemption limit cannot be lower than the number already used."
         )
     validate_offer_scope(db, restaurant.id, payload)
-    validate_category_offer_window(db, restaurant.id, payload, exclude_id=row.id, active=row.is_active)
     apply_offer_input(row, payload)
     try:
         db.commit()
@@ -1923,6 +1944,7 @@ def toggle_offer(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Activate or deactivate a coupon; legacy automatic offers cannot be reactivated."""
     restaurant = staff_restaurant(manager, db)
     row = (
         db.query(FoodOrderOffer)
@@ -1932,8 +1954,10 @@ def toggle_offer(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Offer not found.")
-    if is_active:
-        validate_category_offer_window(db, restaurant.id, row, exclude_id=row.id)
+    if is_active and row.application_mode != OfferApplicationMode.COUPON:
+        raise HTTPException(
+            status_code=409, detail="Automatic offers are no longer supported. Create a coupon instead."
+        )
     row.is_active = is_active
     db.commit()
     return offer_data(row)
@@ -1947,6 +1971,7 @@ def manager_offer_redemptions(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List the redemptions of one of the manager's coupons."""
     restaurant = staff_restaurant(manager, db)
     offer = (
         db.query(FoodOrderOffer)
@@ -1981,6 +2006,7 @@ def manager_offer_redemptions(
 # treat "offers" as an order_id and return a UUID validation error.
 @manager_router.get("/{order_id}")
 def manager_order(order_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return one order at the manager's restaurant."""
     restaurant = staff_restaurant(manager, db)
     row = (
         db.query(FoodOrder)
@@ -1999,10 +2025,15 @@ def manager_order(order_id: uuid.UUID, manager: User = Depends(current_manager),
 def customer_offers(
     restaurant_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> list[dict]:
+    """List a restaurant's active coupons for customers, with the names of the items or categories they cover."""
     rows = (
         db.query(FoodOrderOffer)
         .join(Restaurant, Restaurant.id == FoodOrderOffer.restaurant_id)
-        .filter(FoodOrderOffer.restaurant_id == restaurant_id, Restaurant.status == RestaurantStatus.APPROVED)
+        .filter(
+            FoodOrderOffer.restaurant_id == restaurant_id,
+            FoodOrderOffer.application_mode == OfferApplicationMode.COUPON,
+            Restaurant.status == RestaurantStatus.APPROVED,
+        )
         .order_by(FoodOrderOffer.created_at.desc())
         .all()
     )
@@ -2124,6 +2155,7 @@ def preview_customer_offer(
 def customer_order(
     order_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one of the signed-in customer's orders."""
     row = db.query(FoodOrder).filter(FoodOrder.id == order_id, FoodOrder.customer_id == customer.id).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Order not found.")
@@ -2143,6 +2175,7 @@ def admin_offers(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List offers across all restaurants for administrators."""
     query = db.query(FoodOrderOffer)
     if restaurant_id:
         query = query.filter(FoodOrderOffer.restaurant_id == restaurant_id)
@@ -2165,13 +2198,17 @@ def admin_offers(
         rows = [row for row in rows if offer_data(row)["status"] == status.upper()]
     total = len(rows)
     rows = rows[offset : offset + limit]
+    # One lookup for the page instead of one query per offer.
+    restaurant_names = (
+        dict(db.query(Restaurant.id, Restaurant.name).filter(Restaurant.id.in_({r.restaurant_id for r in rows})).all())
+        if rows
+        else {}
+    )
     return {
         "items": [
             dict(
                 offer_data(r),
-                restaurant_name=(
-                    db.query(Restaurant.name).filter(Restaurant.id == r.restaurant_id).scalar() or "Restaurant"
-                ),
+                restaurant_name=restaurant_names.get(r.restaurant_id) or "Restaurant",
                 restaurant_id=str(r.restaurant_id),
             )
             for r in rows
@@ -2184,6 +2221,7 @@ def admin_offers(
 
 @admin_router.get("/offers/statistics")
 def admin_offer_statistics(admin: User = Depends(current_admin), db: Session = Depends(get_db)) -> dict:
+    """Return platform-wide offer and redemption totals."""
     return {
         "offer_count": db.query(FoodOrderOffer.id).count(),
         "redemption_count": db.query(OfferRedemption.id)
@@ -2202,6 +2240,7 @@ def admin_offer_statistics(admin: User = Depends(current_admin), db: Session = D
 def admin_offer_detail(
     offer_id: uuid.UUID, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one offer with its restaurant for administrators."""
     row = db.query(FoodOrderOffer).filter(FoodOrderOffer.id == offer_id).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Offer not found.")
@@ -2221,6 +2260,7 @@ def admin_offer_redemptions(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List offer redemptions across restaurants for administrators."""
     query = (
         db.query(OfferRedemption, FoodOrderOffer, FoodOrder)
         .join(FoodOrderOffer, OfferRedemption.offer_id == FoodOrderOffer.id)
@@ -2255,6 +2295,7 @@ def admin_offer_redemptions(
 def admin_offer_redemption_detail(
     redemption_id: uuid.UUID, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Return one offer redemption for administrators."""
     row = db.query(OfferRedemption).filter(OfferRedemption.id == redemption_id).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Redemption not found.")
@@ -2274,6 +2315,7 @@ def admin_offer_redemption_detail(
 
 @chef_router.get("")
 def chef_orders(chef: User = Depends(current_chef), db: Session = Depends(get_db), params: OrderListParams = Depends()):
+    """List orders for the chef's restaurant."""
     if isinstance(params, OrderListParams) and params.page is not None:
         restaurant = staff_restaurant(chef, db)
         return paginated_orders(db.query(FoodOrder).filter(FoodOrder.restaurant_id == restaurant.id), params, db)
@@ -2284,6 +2326,7 @@ def chef_orders(chef: User = Depends(current_chef), db: Session = Depends(get_db
 def chef_update_order(
     order_id: uuid.UUID, payload: StatusInput, chef: User = Depends(current_chef), db: Session = Depends(get_db)
 ) -> dict:
+    """Change an order's status as a chef."""
     return update_status(order_id, payload.status, CHEF_TRANSITIONS, chef, db, payload.reason)
 
 
@@ -2295,6 +2338,7 @@ def admin_orders(
     db: Session = Depends(get_db),
     params: OrderListParams = Depends(),
 ):
+    """List orders across restaurants for administrators."""
     query = db.query(FoodOrder)
     if restaurant_id:
         query = query.filter(FoodOrder.restaurant_id == restaurant_id)
@@ -2305,6 +2349,7 @@ def admin_orders(
 
 @admin_router.get("/{order_id}")
 def admin_order(order_id: uuid.UUID, admin: User = Depends(current_admin), db: Session = Depends(get_db)) -> dict:
+    """Return one order for administrators."""
     row = db.query(FoodOrder).filter(FoodOrder.id == order_id).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Order not found.")

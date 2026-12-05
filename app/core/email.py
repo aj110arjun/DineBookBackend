@@ -1,3 +1,5 @@
+"""SMTP delivery of DineBook-branded transactional email."""
+
 import smtplib
 from email.message import EmailMessage
 from html import escape
@@ -23,6 +25,7 @@ def send_branded_email(
     summary_rows: list[tuple[str, str]] | None = None,
     attachments: list[tuple[str, bytes, str, str]] | None = None,
 ) -> None:
+    """Send a branded HTML and plain-text email through the configured SMTP server."""
     if not settings.smtp_host or not settings.smtp_from_email:
         raise HTTPException(status_code=503, detail="Email delivery is not configured. Please contact support.")
 

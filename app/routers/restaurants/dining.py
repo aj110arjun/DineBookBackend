@@ -1,3 +1,5 @@
+"""Floors, zones and dining tables for managers, plus read-only seating views for chefs, customers and admins."""
+
 import uuid
 from datetime import date, datetime, time, timezone
 
@@ -27,6 +29,8 @@ customer_router = APIRouter(prefix="/api/customer/restaurants", tags=["customer 
 
 
 class ZoneRequest(BaseModel):
+    """Request body for creating or renaming a zone."""
+
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=100)
 
@@ -40,6 +44,8 @@ class ZoneRequest(BaseModel):
 
 
 class FloorCreate(BaseModel):
+    """Request body for creating a floor with optional zones."""
+
     floor_number: int = Field(gt=0)
     floor_name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=1000)
@@ -63,6 +69,8 @@ class FloorCreate(BaseModel):
 
 
 class FloorUpdate(BaseModel):
+    """Request body for updating a floor."""
+
     floor_number: int | None = Field(default=None, gt=0)
     floor_name: str | None = Field(default=None, min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=1000)
@@ -86,6 +94,8 @@ class FloorUpdate(BaseModel):
 
 
 class TableCreate(BaseModel):
+    """Request body for creating a dining table."""
+
     floor_id: uuid.UUID
     zone_id: uuid.UUID | None = None
     table_number: str = Field(min_length=1, max_length=30)
@@ -109,6 +119,8 @@ class TableCreate(BaseModel):
 
 
 class TableUpdate(BaseModel):
+    """Request body for updating a dining table."""
+
     floor_id: uuid.UUID | None = None
     zone_id: uuid.UUID | None = None
     table_number: str | None = Field(default=None, min_length=1, max_length=30)
@@ -139,6 +151,7 @@ class TableUpdate(BaseModel):
 
 
 def get_manager_restaurant(manager: User, db: Session) -> Restaurant:
+    """Return the manager's restaurant, or raise 404."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     if restaurant is None:
         raise HTTPException(status_code=404, detail="No restaurant is linked to this manager account.")
@@ -146,6 +159,7 @@ def get_manager_restaurant(manager: User, db: Session) -> Restaurant:
 
 
 def floor_data(floor: RestaurantFloor, tables: list[DiningTable] | None = None, include_inactive: bool = True) -> dict:
+    """Serialise a floor with its zones and tables."""
     return {
         "id": str(floor.id),
         "restaurant_id": str(floor.restaurant_id),
@@ -164,6 +178,7 @@ def floor_data(floor: RestaurantFloor, tables: list[DiningTable] | None = None, 
 
 
 def table_data(table: DiningTable) -> dict:
+    """Serialise a dining table."""
     return {
         "id": str(table.id),
         "floor_id": str(table.floor_id),
@@ -183,10 +198,12 @@ def table_data(table: DiningTable) -> dict:
 
 
 def zone_data(zone: FloorZone) -> dict:
+    """Serialise a floor zone."""
     return {"id": str(zone.id), "floor_id": str(zone.floor_id), "name": zone.name}
 
 
 def list_floor_data(restaurant_id: uuid.UUID, db: Session, include_inactive_tables: bool = False) -> list[dict]:
+    """Return every floor of a restaurant with its zones and tables, loaded in a few queries."""
     floors = (
         db.query(RestaurantFloor)
         .options(
@@ -200,6 +217,7 @@ def list_floor_data(restaurant_id: uuid.UUID, db: Session, include_inactive_tabl
 
 
 def owned_floor(floor_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session, active: bool = True) -> RestaurantFloor:
+    """Return a floor of the restaurant, optionally only if active, or raise 404."""
     query = db.query(RestaurantFloor).filter(
         RestaurantFloor.id == floor_id, RestaurantFloor.restaurant_id == restaurant_id
     )
@@ -212,6 +230,7 @@ def owned_floor(floor_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session, acti
 
 
 def owned_table(table_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> DiningTable:
+    """Return a non-deleted table of the restaurant, or raise 404."""
     table = db.query(DiningTable).filter(DiningTable.id == table_id, DiningTable.restaurant_id == restaurant_id).first()
     if table is None:
         raise HTTPException(status_code=404, detail="Table not found for this restaurant.")
@@ -219,6 +238,7 @@ def owned_table(table_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> D
 
 
 def owned_zone(zone_id: uuid.UUID, floor_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session) -> FloorZone:
+    """Return a zone on one of the restaurant's floors, or raise 404."""
     owned_floor(floor_id, restaurant_id, db)
     zone = db.query(FloorZone).filter(FloorZone.id == zone_id, FloorZone.floor_id == floor_id).first()
     if zone is None:
@@ -256,6 +276,7 @@ def ensure_no_upcoming_bookings(table: DiningTable, db: Session) -> None:
 
 
 def duplicate_error(exc: IntegrityError) -> HTTPException:
+    """Turn a uniqueness violation into a 409 that names the conflicting field."""
     message = str(getattr(exc, "orig", exc)).lower()
     if "uq_floor_zones_name" in message:
         return HTTPException(409, "This zone name is already used on the selected floor.")
@@ -272,12 +293,14 @@ def duplicate_error(exc: IntegrityError) -> HTTPException:
 
 @manager_router.get("/floors")
 def manager_floors(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> list[dict]:
+    """List the manager's floors with zones and tables."""
     restaurant = get_manager_restaurant(manager, db)
     return list_floor_data(restaurant.id, db, include_inactive_tables=True)
 
 
 @manager_router.post("/floors", status_code=status.HTTP_201_CREATED)
 def create_floor(payload: FloorCreate, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Create a floor and its zones."""
     restaurant = get_manager_restaurant(manager, db)
     values = payload.model_dump(exclude={"zones"})
     floor = RestaurantFloor(restaurant_id=restaurant.id, **values)
@@ -294,6 +317,7 @@ def create_floor(payload: FloorCreate, manager: User = Depends(current_manager),
 
 @manager_router.get("/floors/{floor_id}")
 def get_floor(floor_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return one of the manager's floors."""
     restaurant = get_manager_restaurant(manager, db)
     return floor_data(owned_floor(floor_id, restaurant.id, db))
 
@@ -303,6 +327,7 @@ def get_floor(floor_id: uuid.UUID, manager: User = Depends(current_manager), db:
 def update_floor(
     floor_id: uuid.UUID, payload: FloorUpdate, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Update a floor's number, name, description or active state."""
     restaurant = get_manager_restaurant(manager, db)
     floor = owned_floor(floor_id, restaurant.id, db, active=False)
     for key, value in payload.model_dump(exclude_unset=True).items():
@@ -319,6 +344,7 @@ def update_floor(
 
 @manager_router.delete("/floors/{floor_id}")
 def delete_floor(floor_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Delete a floor that has no active reservations."""
     restaurant = get_manager_restaurant(manager, db)
     floor = owned_floor(floor_id, restaurant.id, db, active=False)
     if db.query(DiningTable.id).filter(DiningTable.floor_id == floor.id, DiningTable.status != "inactive").first():
@@ -333,6 +359,7 @@ def delete_floor(floor_id: uuid.UUID, manager: User = Depends(current_manager), 
 def create_zone(
     floor_id: uuid.UUID, payload: ZoneRequest, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Add a zone to a floor."""
     restaurant = get_manager_restaurant(manager, db)
     owned_floor(floor_id, restaurant.id, db)
     zone = FloorZone(floor_id=floor_id, name=payload.name)
@@ -354,6 +381,7 @@ def update_zone(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Rename a zone."""
     restaurant = get_manager_restaurant(manager, db)
     zone = owned_zone(zone_id, floor_id, restaurant.id, db)
     zone.name = payload.name
@@ -370,6 +398,7 @@ def update_zone(
 def delete_zone(
     floor_id: uuid.UUID, zone_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Delete a zone and unassign its tables."""
     restaurant = get_manager_restaurant(manager, db)
     zone = owned_zone(zone_id, floor_id, restaurant.id, db)
     if db.query(DiningTable.id).filter(DiningTable.zone_id == zone.id).first():
@@ -389,6 +418,7 @@ def manager_tables(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> list[dict]:
+    """List the manager's tables, optionally on one floor."""
     restaurant = get_manager_restaurant(manager, db)
     query = (
         db.query(DiningTable)
@@ -404,6 +434,7 @@ def manager_tables(
 @manager_router.post("/tables", status_code=status.HTTP_201_CREATED)
 @manager_router.post("/floors/tables", status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def create_table(payload: TableCreate, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Create a table (legacy path; the frontend uses ``/api/manager/tables``)."""
     restaurant = get_manager_restaurant(manager, db)
     owned_floor(payload.floor_id, restaurant.id, db)
     if payload.zone_id is not None:
@@ -423,6 +454,7 @@ def create_table(payload: TableCreate, manager: User = Depends(current_manager),
 
 @manager_router.get("/tables/{table_id}")
 def get_table(table_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return one of the manager's tables."""
     restaurant = get_manager_restaurant(manager, db)
     return table_data(owned_table(table_id, restaurant.id, db))
 
@@ -433,6 +465,7 @@ def get_table(table_id: uuid.UUID, manager: User = Depends(current_manager), db:
 def update_table(
     table_id: uuid.UUID, payload: TableUpdate, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Update a table (legacy path; the frontend uses ``/api/manager/tables/{table_id}``)."""
     restaurant = get_manager_restaurant(manager, db)
     table = owned_table(table_id, restaurant.id, db)
     changes = payload.model_dump(exclude_unset=True)
@@ -461,6 +494,7 @@ def update_table(
 
 @manager_router.delete("/tables/{table_id}")
 def delete_table(table_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Delete a table that has no upcoming reservations."""
     restaurant = get_manager_restaurant(manager, db)
     table = owned_table(table_id, restaurant.id, db)
     if table.status == "inactive":
@@ -474,6 +508,7 @@ def delete_table(table_id: uuid.UUID, manager: User = Depends(current_manager), 
 
 @chef_router.get("")
 def chef_floors(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> list[dict]:
+    """Return the floor layout of the chef's restaurant."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == chef.manager_id).first()
     return list_floor_data(restaurant.id, db) if restaurant else []
 
@@ -485,6 +520,7 @@ def customer_floors(
     start_time: time | None = None,
     db: Session = Depends(get_db),
 ) -> list[dict]:
+    """Return a restaurant's floor layout for customers, with each table's availability for the chosen slot."""
     restaurant = (
         db.query(Restaurant)
         .filter(Restaurant.id == restaurant_id, Restaurant.status == RestaurantStatus.APPROVED)
@@ -511,6 +547,7 @@ def customer_floors(
 def admin_floors(
     restaurant_id: uuid.UUID, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> list[dict]:
+    """Return a restaurant's floor layout for administrators."""
     restaurant = db.query(Restaurant).filter(Restaurant.id == restaurant_id).first()
     if restaurant is None:
         raise HTTPException(status_code=404, detail="Restaurant not found.")

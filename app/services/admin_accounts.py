@@ -20,6 +20,8 @@ class AdminEmailAlreadyInUseError(Exception):
 
 @dataclass(frozen=True)
 class AdminProvisionResult:
+    """The provisioned administrator and whether the account was newly created."""
+
     admin: User
     created: bool
 

@@ -1,3 +1,5 @@
+"""Re-export every API router so ``app.main`` can register them in one place."""
+
 from app.routers.auth.customer_auth import router as customer_auth_router
 from app.routers.auth.admin_auth import router as admin_auth_router
 from app.routers.auth.manager_auth import router as manager_auth_router

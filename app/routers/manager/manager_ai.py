@@ -26,6 +26,8 @@ router = APIRouter(prefix="/api/manager/ai", tags=["manager AI support"])
 
 @dataclass(frozen=True)
 class ManagerContext:
+    """Identity, restaurant and database binding of the manager using AI support."""
+
     user_id: uuid.UUID
     restaurant_id: uuid.UUID
     token: str
@@ -33,6 +35,7 @@ class ManagerContext:
 
 
 def support_manager(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE), db: Session = Depends(get_db)):
+    """Authenticate the manager for AI support and capture what later threads need to re-check access."""
     try:
         uid = uuid.UUID(decode_access_token(token or "").get("sub", ""))
     except (ValueError, TypeError, AttributeError):
@@ -52,12 +55,14 @@ def support_manager(token: str | None = Cookie(default=None, alias=ACCESS_COOKIE
 
 
 def reauthorize(context):
+    """Re-check that the manager session is still valid before AI work continues."""
     with Session(context.bind) as db:
         authorize(context, db)
 
 
 @router.get("/status")
 async def support_status(context=Depends(support_manager)):
+    """Report whether manager AI support is enabled and the model is available."""
     available = await ollama_service.available()
     await run_in_threadpool(reauthorize, context)
     return {
@@ -74,6 +79,7 @@ async def support_status(context=Depends(support_manager)):
 
 @router.post("/chat", response_model=ManagerAIResponse)
 async def manager_ai_chat(payload: ManagerAIRequest, context=Depends(support_manager)):
+    """Answer a manager's AI support question, limited by a global concurrency slot."""
     if not turn_slots.acquire(blocking=False):
         raise HTTPException(
             429, "Support is preparing another reply. Please try again shortly.", headers={"Retry-After": "3"}

@@ -1,3 +1,5 @@
+"""Reviews: customer reviews, flags, manager replies, public listings and admin moderation."""
+
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -37,6 +39,8 @@ admin_router = APIRouter(prefix="/api/admin/reviews", tags=["admin review modera
 
 
 class ReviewPayload(BaseModel):
+    """Request body for writing or editing a review."""
+
     restaurant_id: uuid.UUID | None = None
     order_id: uuid.UUID | None = None
     food_id: uuid.UUID | None = None
@@ -45,25 +49,33 @@ class ReviewPayload(BaseModel):
 
 
 class ReplyPayload(BaseModel):
+    """Request body for a manager's reply to a review."""
+
     content: str = Field(min_length=3, max_length=2000)
 
 
 class FlagPayload(BaseModel):
+    """Request body for reporting a review."""
+
     reason: str = Field(pattern="^(SPAM|ABUSIVE|HARASSMENT|MISLEADING|OTHER)$")
     explanation: str | None = Field(default=None, max_length=1000)
 
 
 class ActionPayload(BaseModel):
+    """Request body for an admin moderation action."""
+
     action: str = Field(pattern="^(APPROVE|REJECT|HIDE|RESTORE|DISMISS_FLAG|DELETE)$")
     reason: str | None = Field(default=None, max_length=1000)
     flag_id: uuid.UUID | None = None
 
 
 def clean(value: str) -> str:
+    """Collapse runs of whitespace into single spaces."""
     return " ".join(value.split())
 
 
 def review_data(db: Session, review: Review, private: bool = False) -> dict:
+    """Serialise a review, including private fields only for its author or staff."""
     restaurant = db.get(Restaurant, review.restaurant_id)
     food = db.get(Food, review.food_id) if review.food_id else None
     customer = db.get(User, review.customer_id)
@@ -109,6 +121,7 @@ def review_data(db: Session, review: Review, private: bool = False) -> dict:
 
 @customer_router.get("")
 def my_reviews(customer: User = Depends(current_customer), db: Session = Depends(get_db)) -> list[dict]:
+    """List the signed-in customer's reviews."""
     reviews = db.query(Review).filter(Review.customer_id == customer.id).order_by(Review.created_at.desc()).all()
     return [review_data(db, review, True) for review in reviews]
 
@@ -117,6 +130,7 @@ def my_reviews(customer: User = Depends(current_customer), db: Session = Depends
 def create_review(
     payload: ReviewPayload, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Create a review for a restaurant, order or food the customer has experienced."""
     content = clean(payload.content)
     if len(content) < 3:
         raise HTTPException(422, "Review must contain at least 3 non-space characters.")
@@ -227,6 +241,7 @@ def update_review(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Edit the customer's own review."""
     review = (
         db.query(Review).filter(Review.id == review_id, Review.customer_id == customer.id).with_for_update().first()
     )
@@ -251,6 +266,7 @@ def update_review(
 def delete_own_review(
     review_id: uuid.UUID, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Delete the customer's own review."""
     review = (
         db.query(Review).filter(Review.id == review_id, Review.customer_id == customer.id).with_for_update().first()
     )
@@ -273,6 +289,7 @@ def flag_review(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Report another customer's review."""
     target = db.query(Review).filter(Review.id == review_id, Review.status == ReviewStatus.PUBLISHED).first()
     if target is None:
         raise HTTPException(404, "Review not found.")
@@ -317,6 +334,7 @@ def flag_review(
 def manager_flag_review(
     review_id: uuid.UUID, payload: FlagPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Report a review of the manager's restaurant."""
     restaurant = manager_restaurant(manager, db)
     target = (
         db.query(Review)
@@ -363,6 +381,7 @@ def public_reviews(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> dict:
+    """List a restaurant's published reviews."""
     q = db.query(Review).filter(Review.restaurant_id == restaurant_id, Review.status == ReviewStatus.PUBLISHED)
     count, average = (
         q.count(),
@@ -387,6 +406,7 @@ def chef_reviews(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ) -> dict:
+    """List reviews of the chef's restaurant with rating and food filters."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == chef.manager_id).first()
     if not restaurant:
         raise HTTPException(404, "No restaurant is assigned to this chef.")
@@ -410,6 +430,7 @@ def chef_reviews(
 
 
 def manager_restaurant(manager: User, db: Session) -> Restaurant:
+    """Return the manager's restaurant, or raise 404."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     if restaurant is None:
         raise HTTPException(404, "No restaurant is linked to this manager account.")
@@ -420,6 +441,7 @@ def manager_restaurant(manager: User, db: Session) -> Restaurant:
 def reply_to_review(
     review_id: uuid.UUID, payload: ReplyPayload, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Create or replace the manager's reply to a review."""
     restaurant = manager_restaurant(manager, db)
     review = (
         db.query(Review).filter(Review.id == review_id, Review.restaurant_id == restaurant.id).with_for_update().first()
@@ -472,6 +494,7 @@ def manager_reviews(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ) -> dict:
+    """List reviews of the manager's restaurant with filters."""
     restaurant = manager_restaurant(manager, db)
     query = db.query(Review).filter(Review.restaurant_id == restaurant.id, Review.status != ReviewStatus.REMOVED)
     if rating:
@@ -573,6 +596,7 @@ def moderation_queue(
     limit: int = Query(25, ge=1, le=100),
     sort: Literal["oldest", "newest", "rating-low", "rating-high"] = "oldest",
 ) -> dict:
+    """List reported reviews for admin moderation."""
     query = db.query(ReviewFlag, Review).join(Review, Review.id == ReviewFlag.review_id)
     if status.upper() != "ALL":
         query = query.filter(ReviewFlag.status == status.upper())
@@ -640,6 +664,7 @@ def moderation_queue(
 def moderate(
     review_id: uuid.UUID, payload: ActionPayload, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Apply an admin moderation action to a reported review: reject the report, hide, delete or restore."""
     action = payload.action
     reason = clean(payload.reason or "")
     if (

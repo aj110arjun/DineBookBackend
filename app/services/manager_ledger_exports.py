@@ -109,10 +109,12 @@ _HELVETICA_WIDTHS = {
 
 
 def format_date_range(start_date, end_date):
+    """Format a date range as ``DD/MM/YYYY to DD/MM/YYYY``."""
     return f"{start_date:%d/%m/%Y} to {end_date:%d/%m/%Y}"
 
 
 def rows(report):
+    """Yield the ledger entries as rows for export."""
     for entry in report.items:
         yield [
             entry.occurred_at.astimezone(RESTAURANT_TIMEZONE),
@@ -128,6 +130,7 @@ def rows(report):
 
 
 def csv_text(value):
+    """Format a value for a CSV cell."""
     if isinstance(value, datetime):
         return value.strftime("%d/%m/%Y %H:%M:%S")
     if isinstance(value, Decimal):
@@ -147,6 +150,7 @@ def ledger_csv(
     headers=HEADERS,
     entry_rows=None,
 ):
+    """Render the ledger as UTF-8 CSV with a byte-order mark for Excel."""
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
     writer.writerow([title])
@@ -174,10 +178,12 @@ NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 
 
 def tag(parent, element_name, **attributes):
+    """Append an XML element with attributes to ``parent``."""
     return SubElement(parent, f"{{{NS}}}{element_name}", {key: str(value) for key, value in attributes.items()})
 
 
 def xml_text(value):
+    """Remove characters that are not allowed in XML."""
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value))
 
 
@@ -192,6 +198,7 @@ def ledger_xlsx(
     widths=(24, 18, 20, 40, 20, 20, 22, 22, 22),
     sheet_name="Restaurant Ledger",
 ):
+    """Render the ledger as an Excel workbook."""
     sheet = Element(f"{{{NS}}}worksheet")
     last = len(report.items) + 8
     last_column = chr(64 + max(len(headers), len(summary)))
@@ -301,6 +308,7 @@ def ledger_xlsx(
 
 
 def pdf_text(value):
+    """Escape text for a PDF string in the Windows-1252 encoding."""
     text = str(value).replace("\n", " ").replace("\r", " ")
     return (
         text.encode("cp1252", "replace").decode("cp1252").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
@@ -308,10 +316,12 @@ def pdf_text(value):
 
 
 def pdf_text_width(value, size):
+    """Return the width of text in Helvetica at ``size``, for layout."""
     return sum(_HELVETICA_WIDTHS.get(character, 556) for character in str(value)) * size / 1000
 
 
 def ledger_pdf(report):
+    """Render the ledger as a PDF document."""
     entries = sorted(rows(report), key=lambda entry: entry[0])
     pages = [entries[index : index + 20] for index in range(0, len(entries), 20)] or [[]]
     streams = []
@@ -393,6 +403,7 @@ def ledger_pdf(report):
 
 
 def pdf_document(streams):
+    """Assemble PDF page content streams into a complete PDF file."""
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         f"<< /Type /Pages /Kids [{' '.join(f'{4 + i * 2} 0 R' for i in range(len(streams)))}] /Count {len(streams)} >>".encode(),
@@ -417,6 +428,7 @@ def pdf_document(streams):
 
 
 def export_ledger(report, format):
+    """Render the ledger as CSV, Excel or PDF and return the bytes and content type."""
     if format == "csv":
         return ledger_csv(report), "text/csv; charset=utf-8"
     if format == "xlsx":

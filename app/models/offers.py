@@ -1,3 +1,5 @@
+"""Coupon models, their item and category eligibility, and redemption records."""
+
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -23,26 +25,35 @@ from app.db.database import Base
 
 
 def now_utc() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
     return datetime.now(timezone.utc)
 
 
 class OfferApplicationMode(str, Enum):
+    """How a discount is applied; new records are always coupons, ``AUTOMATIC`` remains for historical rows."""
+
     AUTOMATIC = "AUTOMATIC"
     COUPON = "COUPON"
 
 
 class OfferDiscountType(str, Enum):
+    """Whether a discount is a percentage or a fixed amount."""
+
     PERCENTAGE = "PERCENTAGE"
     FIXED = "FIXED"
 
 
 class OfferApplicability(str, Enum):
+    """What a discount covers: the whole order, selected items or selected categories."""
+
     RESTAURANT = "RESTAURANT"
     ITEMS = "ITEMS"
     CATEGORIES = "CATEGORIES"
 
 
 class OfferStatus(str, Enum):
+    """Computed availability status of an offer (active, scheduled, expired and so on)."""
+
     ACTIVE = "ACTIVE"
     INACTIVE = "INACTIVE"
     SCHEDULED = "SCHEDULED"
@@ -51,11 +62,15 @@ class OfferStatus(str, Enum):
 
 
 class OfferRedemptionStatus(str, Enum):
+    """Whether a redemption still counts towards usage limits."""
+
     APPLIED = "APPLIED"
     REVERSED = "REVERSED"
 
 
 class FoodOrderOffer(Base):
+    """A restaurant discount (coupon) with its value, limits, validity window and eligibility."""
+
     __tablename__ = "food_order_offers"
     __table_args__ = (
         Index("uq_food_order_offers_restaurant_code", "restaurant_id", text("upper(code)"), unique=True),
@@ -128,22 +143,28 @@ class FoodOrderOffer(Base):
 
     @property
     def eligible_food_ids(self) -> list[str]:
+        """Return the ids of the foods this offer applies to."""
         return [str(link.food_id) for link in self.eligible_foods]
 
     @eligible_food_ids.setter
     def eligible_food_ids(self, values: list[str]) -> None:
+        """Replace the foods this offer applies to."""
         self.eligible_foods = [OfferEligibleFood(food_id=uuid.UUID(str(value))) for value in values]
 
     @property
     def eligible_category_ids(self) -> list[str]:
+        """Return the ids of the categories this offer applies to."""
         return [str(link.category_id) for link in self.eligible_categories]
 
     @eligible_category_ids.setter
     def eligible_category_ids(self, values: list[str]) -> None:
+        """Replace the categories this offer applies to."""
         self.eligible_categories = [OfferEligibleCategory(category_id=uuid.UUID(str(value))) for value in values]
 
 
 class OfferEligibleFood(Base):
+    """Links an offer to a food it applies to."""
+
     __tablename__ = "offer_eligible_foods"
 
     offer_id: Mapped[uuid.UUID] = mapped_column(
@@ -161,6 +182,8 @@ class OfferEligibleFood(Base):
 
 
 class OfferEligibleCategory(Base):
+    """Links an offer to a menu category it applies to."""
+
     __tablename__ = "offer_eligible_categories"
 
     offer_id: Mapped[uuid.UUID] = mapped_column(
@@ -178,6 +201,8 @@ class OfferEligibleCategory(Base):
 
 
 class OfferRedemption(Base):
+    """Records an offer used on an order, for usage limits and reporting."""
+
     __tablename__ = "offer_redemptions"
     __table_args__ = (
         UniqueConstraint("order_id", "offer_id", name="uq_offer_redemptions_order_offer"),

@@ -1,3 +1,5 @@
+"""Admin account settings, notification defaults and delivery checks."""
+
 from app.models.notifications import NotificationCategory, NotificationPreference, NotificationType
 from app.schemas.admin_settings import AdminNotificationSettings
 from app.services.customer_settings import (
@@ -24,6 +26,7 @@ ESSENTIAL_ADMIN_TYPES = {
 
 
 def admin_notification_values(db, admin_id):
+    """Return the administrator's notification preferences with defaults applied."""
     return notification_values(
         db,
         admin_id,
@@ -33,6 +36,7 @@ def admin_notification_values(db, admin_id):
 
 
 def admin_settings_response(db, admin, **kwargs):
+    """Return the administrator's settings, applying any requested changes."""
     return settings_response(
         db,
         admin,
@@ -51,6 +55,7 @@ def admin_notification_allowed(
     metadata=None,
 ):
     # Essential notices bypass optional notification preferences.
+    """Return whether an administrator should receive a notification; security and account messages always go through."""
     if notification_type.startswith(("security.", "account.", "legal.")) or notification_type in ESSENTIAL_ADMIN_TYPES:
         return True
 

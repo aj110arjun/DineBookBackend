@@ -27,6 +27,7 @@ CATEGORY_FIELDS = {
 
 
 def notification_values(db: Session, customer_id, *, defaults=None, category_fields=None) -> dict[str, bool]:
+    """Return a user's notification preferences with defaults applied."""
     defaults = NOTIFICATION_DEFAULTS if defaults is None else defaults
     category_fields = CATEGORY_FIELDS if category_fields is None else category_fields
     configured = {
@@ -68,6 +69,7 @@ def settings_response(
     defaults=None,
     category_fields=None,
 ) -> dict:
+    """Return a user's settings, applying any requested changes."""
     try:
         row = _initialize_locked(db, customer, defaults=defaults, category_fields=category_fields)
         if section == "notifications":
@@ -92,6 +94,7 @@ def settings_response(
 
 
 def notification_field(notification_type: str, category: str, metadata: dict | None = None) -> str | None:
+    """Return the preference field that controls a notification type."""
     kind = notification_type.lower()
     if (
         kind.startswith(("promotion.", "promotional.", "offer.", "marketing."))
@@ -121,6 +124,7 @@ def customer_notification_allowed(
     db: Session, customer: User, *, notification_type: str, category: str, channel: str, metadata: dict | None = None
 ) -> bool:
     # Account protection and required notices have no user-configurable switch.
+    """Return whether a customer should receive a notification; security and account messages always go through."""
     if notification_type.startswith(("security.", "account.", "legal.")) or notification_type in {
         NotificationType.PAYMENT_FAILED.value,
         NotificationType.WALLET_TOPUP_FAILED.value,

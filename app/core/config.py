@@ -20,6 +20,8 @@ def reveal(value: SecretStr | str | None) -> str | None:
 
 
 class Settings(BaseSettings):
+    """Application settings loaded from environment variables and ``.env``, validated at startup."""
+
     database_url: str = ""
 
     @field_validator("database_url", mode="before")
@@ -168,10 +170,12 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
+        """Return whether the app runs in production."""
         return self.app_env.lower() in {"production", "prod"}
 
     @property
     def restaurant_tz(self) -> ZoneInfo:
+        """Return the restaurant time zone as a ``ZoneInfo``."""
         return ZoneInfo(self.restaurant_timezone)
 
     @property

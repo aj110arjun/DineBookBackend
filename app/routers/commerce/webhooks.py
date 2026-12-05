@@ -1,3 +1,5 @@
+"""Razorpay webhook receiver: signature check, idempotent receipts and payment reconciliation."""
+
 import json
 import logging
 import uuid
@@ -27,7 +29,6 @@ logger = logging.getLogger(__name__)
 MAX_WEBHOOK_BYTES = 1_048_576
 
 
-verify_razorpay_signature = razorpay.webhook_signature_valid
 _signature_matches_configured_secrets = razorpay.webhook_signature_matches_configured_secrets
 
 
@@ -51,6 +52,7 @@ async def _read_bounded_body(request: Request) -> bytes:
 
 @router.post("/razorpay", status_code=status.HTTP_200_OK)
 async def razorpay_webhook(request: Request, background_tasks: BackgroundTasks) -> dict[str, str]:
+    """Verify a Razorpay webhook signature, store the receipt once and reconcile the payment in the background."""
     if not reveal(settings.razorpay_webhook_secret):
         raise HTTPException(status_code=503, detail="Webhook integration is not configured.")
 

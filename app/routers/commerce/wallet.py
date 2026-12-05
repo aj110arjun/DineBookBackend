@@ -1,3 +1,5 @@
+"""Wallets: customer balances and activity, Razorpay top-ups, admin credits and manager-to-chef transfers."""
+
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -38,6 +40,7 @@ MAX_TOPUP = Decimal("50000.00")
 
 
 def razorpay_request(method: str, path: str, body: dict | None = None) -> dict:
+    """Call the Razorpay API for wallet top-ups, with a wallet-specific error message."""
     return razorpay.api_request(
         method,
         path,
@@ -51,6 +54,7 @@ def razorpay_request(method: str, path: str, body: dict | None = None) -> dict:
 def wallet_data(
     account: WalletAccount, transactions: list[WalletTransaction], topups: list[WalletTopUp] | None = None
 ) -> dict:
+    """Serialise a wallet balance with its transactions and top-ups."""
     topup_by_payment = {item.razorpay_payment_id: item for item in (topups or []) if item.razorpay_payment_id}
     return {
         "balance": float(account.balance),
@@ -87,6 +91,7 @@ def get_wallet_activity(
     customer: User = Depends(current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List the customer's wallet activity with search, type, date filters, sorting and pagination."""
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="Start date must be on or before end date.")
     query = db.query(WalletTransaction).filter(WalletTransaction.user_id == customer.id)
@@ -142,6 +147,7 @@ def get_wallet_activity(
 
 @customer_router.get("")
 def get_wallet(customer: User = Depends(current_customer), db: Session = Depends(get_db)) -> dict:
+    """Return the customer's wallet balance and recent transactions."""
     account = db.query(WalletAccount).filter(WalletAccount.user_id == customer.id).first()
     if account is None:
         account = WalletAccount(user_id=customer.id, balance=Decimal("0.00"))
@@ -169,6 +175,8 @@ def get_wallet(customer: User = Depends(current_customer), db: Session = Depends
 
 
 class AdminWalletCredit(BaseModel):
+    """Request body for an admin crediting a customer's wallet."""
+
     customer_id: uuid.UUID
     amount: Decimal = Field(gt=0, le=Decimal("100000.00"), decimal_places=2)
     description: str = Field(default="Wallet credit", min_length=1, max_length=240)
@@ -176,6 +184,8 @@ class AdminWalletCredit(BaseModel):
 
 
 class WalletTopUpRequest(BaseModel):
+    """Request body for a wallet top-up amount."""
+
     amount: Decimal = Field(ge=MIN_TOPUP, le=MAX_TOPUP, decimal_places=2)
 
 
@@ -184,6 +194,7 @@ def manual_topup(
     payload: WalletTopUpRequest, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
     # Development aid only: never mint unpaid balance in production, even with test keys.
+    """Credit a wallet directly in development when Razorpay is not configured; disabled in production."""
     if settings.is_production or not settings.razorpay_key_id or not settings.razorpay_key_id.startswith("rzp_test_"):
         raise HTTPException(status_code=403, detail="Manual wallet credits are only enabled with Razorpay test keys.")
     if payload.amount.as_tuple().exponent < -2:
@@ -209,12 +220,16 @@ def manual_topup(
 
 
 class WalletTopUpVerification(BaseModel):
+    """Razorpay checkout result to verify for a wallet top-up."""
+
     razorpay_order_id: str = Field(min_length=8, max_length=80)
     razorpay_payment_id: str = Field(min_length=8, max_length=80)
     razorpay_signature: str = Field(min_length=32, max_length=256)
 
 
 class WalletTopUpFailure(BaseModel):
+    """Razorpay checkout failure details for a wallet top-up."""
+
     razorpay_order_id: str = Field(min_length=8, max_length=80)
     razorpay_payment_id: str | None = Field(default=None, min_length=8, max_length=80)
 
@@ -223,6 +238,7 @@ class WalletTopUpFailure(BaseModel):
 def record_manager_topup_failure(
     payload: WalletTopUpFailure, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Record that a manager's wallet top-up payment failed."""
     topup = (
         db.query(WalletTopUp)
         .filter(
@@ -252,12 +268,15 @@ def record_manager_topup_failure(
 
 
 class WalletTransferRequest(BaseModel):
+    """Request body for a manager transferring money to a chef's wallet."""
+
     chef_id: uuid.UUID
     amount: Decimal = Field(gt=0, le=Decimal("50000.00"), decimal_places=2)
     idempotency_key: uuid.UUID
 
 
 def get_or_create_wallet(db: Session, user_id: uuid.UUID, *, lock: bool = False) -> WalletAccount:
+    """Return the user's wallet account, creating an empty one if needed."""
     query = db.query(WalletAccount).filter(WalletAccount.user_id == user_id)
     if lock:
         query = query.with_for_update()
@@ -270,6 +289,7 @@ def get_or_create_wallet(db: Session, user_id: uuid.UUID, *, lock: bool = False)
 
 
 def wallet_for_user(user: User, db: Session) -> dict:
+    """Return a user's wallet with recent transactions and top-ups."""
     account = get_or_create_wallet(db, user.id)
     transactions = (
         db.query(WalletTransaction)
@@ -288,6 +308,7 @@ def wallet_for_user(user: User, db: Session) -> dict:
 
 
 def create_user_topup_order(payload: WalletTopUpRequest, user: User, db: Session, wallet_label: str) -> dict:
+    """Create a Razorpay order for a wallet top-up and return the checkout details."""
     if payload.amount.as_tuple().exponent < -2:
         raise HTTPException(status_code=422, detail="Enter an amount with no more than two decimal places.")
     topup_id = uuid.uuid4()
@@ -316,6 +337,7 @@ def create_user_topup_order(payload: WalletTopUpRequest, user: User, db: Session
 
 
 def verify_user_topup(payload: WalletTopUpVerification, user: User, db: Session) -> dict:
+    """Verify a Razorpay top-up payment and credit the wallet exactly once."""
     topup = (
         db.query(WalletTopUp)
         .filter(
@@ -375,6 +397,7 @@ def verify_user_topup(payload: WalletTopUpVerification, user: User, db: Session)
 
 
 def record_user_topup_failure(payload: WalletTopUpFailure, user: User, db: Session) -> dict:
+    """Record that a top-up payment failed so it is not credited."""
     topup = (
         db.query(WalletTopUp)
         .filter(
@@ -404,6 +427,7 @@ def record_user_topup_failure(payload: WalletTopUpFailure, user: User, db: Sessi
 
 
 def manager_wallet_data(manager: User, db: Session) -> dict:
+    """Return the manager's wallet balance and recent transactions."""
     account = get_or_create_wallet(db, manager.id)
     transactions = (
         db.query(WalletTransaction)
@@ -417,6 +441,7 @@ def manager_wallet_data(manager: User, db: Session) -> dict:
 
 @manager_router.get("")
 def get_manager_wallet(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return the manager's wallet."""
     data = manager_wallet_data(manager, db)
     db.commit()
     return data
@@ -429,6 +454,7 @@ def get_manager_wallet_transactions(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """List the manager's wallet transactions, newest first, paginated."""
     query = db.query(WalletTransaction).filter(WalletTransaction.user_id == manager.id)
     total = query.count()
     rows = (
@@ -452,6 +478,7 @@ def get_manager_wallet_transactions(
 def create_manager_topup_order(
     payload: WalletTopUpRequest, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Create a Razorpay order for topping up the manager's wallet."""
     if payload.amount.as_tuple().exponent < -2:
         raise HTTPException(status_code=422, detail="Enter an amount with no more than two decimal places.")
     topup_id = uuid.uuid4()
@@ -483,6 +510,7 @@ def create_manager_topup_order(
 def verify_manager_topup(
     payload: WalletTopUpVerification, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Verify a Razorpay payment and credit the manager's wallet."""
     return verify_user_topup(payload, manager, db)
 
 
@@ -490,6 +518,9 @@ def verify_manager_topup(
 def transfer_to_chef(
     payload: WalletTransferRequest, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Transfer money from the manager's wallet to one of their chefs; repeated requests with the same idempotency key are
+    not applied twice.
+    """
     existing = db.query(WalletTransfer).filter(WalletTransfer.idempotency_key == payload.idempotency_key).first()
 
     if existing is not None:
@@ -601,6 +632,7 @@ def transfer_to_chef(
 def create_topup_order(
     payload: WalletTopUpRequest, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Create a Razorpay order for topping up the customer's wallet."""
     if payload.amount.as_tuple().exponent < -2:
         raise HTTPException(status_code=422, detail="Enter a top-up amount with no more than two decimal places.")
     topup_id = uuid.uuid4()
@@ -632,6 +664,7 @@ def create_topup_order(
 def record_topup_failure(
     payload: WalletTopUpFailure, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Record that a customer's wallet top-up payment failed."""
     topup = (
         db.query(WalletTopUp)
         .filter(
@@ -664,6 +697,7 @@ def record_topup_failure(
 def verify_topup(
     payload: WalletTopUpVerification, customer: User = Depends(current_customer), db: Session = Depends(get_db)
 ) -> dict:
+    """Verify a Razorpay payment and credit the customer's wallet."""
     return verify_user_topup(payload, customer, db)
 
 
@@ -671,6 +705,7 @@ def verify_topup(
 def credit_wallet(
     payload: AdminWalletCredit, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Credit a customer's wallet as an administrator, with a description and reference."""
     customer = db.query(User).filter(User.id == payload.customer_id, User.role == UserRole.CUSTOMER).first()
     if customer is None:
         raise HTTPException(status_code=404, detail="Customer not found.")
@@ -695,6 +730,7 @@ def credit_wallet(
 
 @admin_router.get("")
 def get_admin_wallet(admin: User = Depends(current_admin), db: Session = Depends(get_db)) -> dict:
+    """Return the administrator's wallet."""
     data = wallet_for_user(admin, db)
     db.commit()
     return data
@@ -704,6 +740,7 @@ def get_admin_wallet(admin: User = Depends(current_admin), db: Session = Depends
 def create_admin_topup_order(
     payload: WalletTopUpRequest, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Create a Razorpay order for topping up the administrator's wallet."""
     return create_user_topup_order(payload, admin, db, "admin")
 
 
@@ -711,6 +748,7 @@ def create_admin_topup_order(
 def verify_admin_topup(
     payload: WalletTopUpVerification, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Verify a Razorpay payment and credit the administrator's wallet."""
     return verify_user_topup(payload, admin, db)
 
 
@@ -718,11 +756,13 @@ def verify_admin_topup(
 def record_admin_topup_failure(
     payload: WalletTopUpFailure, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Record that an administrator's wallet top-up payment failed."""
     return record_user_topup_failure(payload, admin, db)
 
 
 @chef_wallet_router.get("")
 def get_chef_wallet(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> dict:
+    """Return the chef's wallet."""
     data = wallet_for_user(chef, db)
     db.commit()
     return data
@@ -732,6 +772,7 @@ def get_chef_wallet(chef: User = Depends(current_chef), db: Session = Depends(ge
 def create_chef_topup_order(
     payload: WalletTopUpRequest, chef: User = Depends(current_chef), db: Session = Depends(get_db)
 ) -> dict:
+    """Create a Razorpay order for topping up the chef's wallet."""
     return create_user_topup_order(payload, chef, db, "chef")
 
 
@@ -739,6 +780,7 @@ def create_chef_topup_order(
 def verify_chef_topup(
     payload: WalletTopUpVerification, chef: User = Depends(current_chef), db: Session = Depends(get_db)
 ) -> dict:
+    """Verify a Razorpay payment and credit the chef's wallet."""
     return verify_user_topup(payload, chef, db)
 
 
@@ -746,4 +788,5 @@ def verify_chef_topup(
 def record_chef_topup_failure(
     payload: WalletTopUpFailure, chef: User = Depends(current_chef), db: Session = Depends(get_db)
 ) -> dict:
+    """Record that a chef's wallet top-up payment failed."""
     return record_user_topup_failure(payload, chef, db)

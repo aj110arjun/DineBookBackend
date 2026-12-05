@@ -19,6 +19,7 @@ from app.services.table_availability import RESTAURANT_TIMEZONE
 
 
 def owned_restaurant(db, manager, *, lock=False):
+    """Return the manager's restaurant, optionally locked, or raise 404."""
     query = db.query(Restaurant).filter(Restaurant.manager_id == manager.id)
     if lock:
         query = query.populate_existing().with_for_update()
@@ -29,6 +30,7 @@ def owned_restaurant(db, manager, *, lock=False):
 
 
 def restaurant_details(db, restaurant, *, now=None):
+    """Return the restaurant's details, documents and today's opening status."""
     documents = (
         db.query(
             RestaurantDocument.id,
@@ -107,6 +109,7 @@ def restaurant_details(db, restaurant, *, now=None):
 
 
 def update_restaurant(db, manager, payload):
+    """Update the restaurant's public details."""
     row = owned_restaurant(db, manager, lock=True)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(row, field, value)
@@ -119,6 +122,7 @@ def update_restaurant(db, manager, payload):
 
 
 def replace_branding(db, manager, image):
+    """Upload a new branding image and replace the old one."""
     restaurant = owned_restaurant(db, manager)
     content = validated_avatar(image, label="Restaurant images")
     if not all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret)):

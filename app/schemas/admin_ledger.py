@@ -1,3 +1,5 @@
+"""Response schemas for the admin platform ledger."""
+
 from datetime import date, datetime
 from decimal import Decimal
 import uuid
@@ -9,6 +11,8 @@ from app.schemas.manager_ledger import LedgerExportQuery, LedgerQuery  # noqa: F
 
 
 class AdminLedgerEntry(BaseModel):
+    """One entry in the admin platform ledger."""
+
     id: str
     occurred_at: datetime
     kind: LedgerEntryType
@@ -25,6 +29,8 @@ class AdminLedgerEntry(BaseModel):
 
 
 class AdminLedgerSummary(BaseModel):
+    """Totals for the admin platform ledger period."""
+
     opening_balance: Decimal
     gross: Decimal
     refunds: Decimal
@@ -39,6 +45,8 @@ class AdminLedgerSummary(BaseModel):
 
 
 class AdminLedgerReport(BaseModel):
+    """The admin platform ledger report for a period."""
+
     start_date: date
     end_date: date
     timezone: str = "Asia/Kolkata"

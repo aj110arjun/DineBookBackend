@@ -1,3 +1,5 @@
+"""Manager kitchen-team endpoints: invite, list and remove chefs and roster members."""
+
 import uuid
 import secrets
 
@@ -24,6 +26,8 @@ router = APIRouter(prefix="/api/manager/staff", tags=["manager staff"])
 
 
 class ChefCreateRequest(BaseModel):
+    """Request body for inviting a chef."""
+
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
 
@@ -39,6 +43,8 @@ class ChefCreateRequest(BaseModel):
 
 
 class StaffMemberCreateRequest(BaseModel):
+    """Request body for adding a named kitchen-roster member without a login."""
+
     name: str = Field(min_length=2, max_length=120)
 
     @field_validator("name")
@@ -53,6 +59,7 @@ class StaffMemberCreateRequest(BaseModel):
 
 
 def chef_dict(chef: User) -> dict:
+    """Serialise a chef account with their invitation status."""
     invite_status = None
     if chef.chef_invite_expires_at is not None:
         invite_status = "expired" if chef.chef_invite_expired else "pending"
@@ -70,10 +77,12 @@ def chef_dict(chef: User) -> dict:
 
 
 def staff_member_dict(member: RestaurantStaff) -> dict:
+    """Serialise a kitchen-roster member."""
     return {"id": str(member.id), "name": member.name, "created_at": member.created_at.isoformat()}
 
 
 def manager_restaurant_id(manager: User, db: Session):
+    """Return the id of the manager's restaurant, or raise 404."""
     restaurant_id = db.query(Restaurant.id).filter(Restaurant.manager_id == manager.id).scalar()
     if restaurant_id is None:
         raise HTTPException(status_code=404, detail="No restaurant is linked to this account.")
@@ -81,6 +90,7 @@ def manager_restaurant_id(manager: User, db: Session):
 
 
 def send_chef_credentials(email: str, name: str, password: str) -> None:
+    """Email a newly invited chef their temporary password and sign-in link."""
     login_url = f"{settings.frontend_public_url or settings.frontend_url}/chef/login"
     send_branded_email(
         to=email,
@@ -103,6 +113,7 @@ def send_chef_credentials(email: str, name: str, password: str) -> None:
 
 @router.get("")
 def list_staff(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> list[dict]:
+    """List the manager's chef accounts."""
     staff = (
         db.query(User)
         .filter(User.manager_id == manager.id, User.role == UserRole.CHEF)
@@ -114,6 +125,7 @@ def list_staff(manager: User = Depends(current_manager), db: Session = Depends(g
 
 @router.get("/members")
 def list_staff_members(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> list[dict]:
+    """List the restaurant's kitchen-roster members."""
     restaurant_id = manager_restaurant_id(manager, db)
     members = (
         db.query(RestaurantStaff)
@@ -130,6 +142,7 @@ def add_staff_member(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
+    """Add a kitchen-roster member."""
     member = RestaurantStaff(
         restaurant_id=manager_restaurant_id(manager, db),
         name=payload.name,
@@ -146,6 +159,7 @@ def remove_staff_member(
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
+    """Remove a kitchen-roster member."""
     restaurant_id = manager_restaurant_id(manager, db)
     member = (
         db.query(RestaurantStaff)
@@ -166,6 +180,7 @@ def remove_staff_member(
 def create_chef(
     payload: ChefCreateRequest, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict:
+    """Invite a chef: create the account with a temporary password and email the credentials."""
     email = str(payload.email).strip().lower()
     if db.query(User.id).filter(User.email == email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -197,6 +212,7 @@ def create_chef(
 def deactivate_chef(
     chef_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict[str, str]:
+    """Deactivate one of the manager's chef accounts."""
     chef = db.query(User).filter(User.id == chef_id, User.manager_id == manager.id, User.role == UserRole.CHEF).first()
     if chef is None:
         raise HTTPException(status_code=404, detail="Chef staff member not found.")
@@ -210,6 +226,7 @@ def deactivate_chef(
 def resend_chef_invitation(
     chef_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
 ) -> dict[str, str]:
+    """Issue a new temporary password to a chef whose invitation has not been used, and email it."""
     chef = (
         db.query(User)
         .filter(User.id == chef_id, User.manager_id == manager.id, User.role == UserRole.CHEF)

@@ -1,3 +1,5 @@
+"""Revenue, platform commission and wallet summaries for admins, managers and chefs."""
+
 import uuid
 
 from datetime import date, datetime, time, timezone
@@ -37,10 +39,13 @@ PREORDER_ORDER_NAMESPACE = uuid.UUID("89dd0385-bbad-4aeb-b600-bf4377641e10")
 
 
 class CommissionUpdate(BaseModel):
+    """Request body for changing the platform commission percentage."""
+
     commission_percent: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
 
 
 def period_bounds(period: str) -> tuple[datetime, datetime]:
+    """Return the UTC start and end of a reporting period in India Standard Time."""
     today = datetime.now(INR_TZ).date()
     start_date = (
         date(2000, 1, 1)
@@ -59,6 +64,7 @@ def period_bounds(period: str) -> tuple[datetime, datetime]:
 
 
 def gross_revenue(db: Session, manager_ids: list[uuid.UUID] | None, period: str) -> Decimal:
+    """Return the gross paid revenue for the given managers' restaurants in a period."""
     start, end = period_bounds(period)
     fee_paid_in_period = and_(
         Reservation.payment_status == PaymentStatus.PAID,
@@ -209,6 +215,7 @@ def sync_commission_records(db: Session, manager_ids: list[uuid.UUID] | None, co
 def transferred_total(
     db: Session, manager_ids: list[uuid.UUID] | None, period: str, chef_id: uuid.UUID | None = None
 ) -> Decimal:
+    """Return the amount managers transferred to chefs in a period, optionally for one chef."""
     start, end = period_bounds(period)
     query = db.query(func.coalesce(func.sum(WalletTransfer.amount), 0)).filter(
         WalletTransfer.created_at >= start, WalletTransfer.created_at < end
@@ -228,6 +235,7 @@ def wallet_summary(
     settings: PlatformRevenueSettings,
     chef_id: uuid.UUID | None = None,
 ) -> dict:
+    """Build the revenue and wallet summary for an admin, manager or chef view."""
     commission_rate = Decimal(settings.commission_percent)
     gross_month = gross_revenue(db, manager_ids, "month")
     gross_year = gross_revenue(db, manager_ids, "year")
@@ -414,6 +422,7 @@ def wallet_summary(
 
 @admin_router.get("")
 def admin_revenue(admin: User = Depends(current_admin), db: Session = Depends(get_db)) -> dict:
+    """Return platform revenue, commission and the current commission rate."""
     row = settings_row(db)
     db.commit()
     result = wallet_summary(db, None, row)
@@ -425,6 +434,7 @@ def admin_revenue(admin: User = Depends(current_admin), db: Session = Depends(ge
 def update_commission(
     payload: CommissionUpdate, admin: User = Depends(current_admin), db: Session = Depends(get_db)
 ) -> dict:
+    """Change the platform commission percentage."""
     row = settings_row(db)
     row.commission_percent = payload.commission_percent
     db.commit()
@@ -433,6 +443,7 @@ def update_commission(
 
 @manager_router.post("/commission-payouts")
 def pay_admin_commission(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Pay the manager's outstanding platform commission from their wallet."""
     restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager.id).first()
     if restaurant is None:
         raise HTTPException(status_code=404, detail="No restaurant is linked to this manager.")
@@ -463,6 +474,7 @@ def pay_admin_commission(manager: User = Depends(current_manager), db: Session =
 
 @manager_router.get("")
 def manager_revenue(manager: User = Depends(current_manager), db: Session = Depends(get_db)) -> dict:
+    """Return revenue, commission and wallet figures for the manager."""
     row = settings_row(db)
     result = wallet_summary(db, [manager.id], row)
     db.commit()
@@ -471,6 +483,7 @@ def manager_revenue(manager: User = Depends(current_manager), db: Session = Depe
 
 @chef_router.get("")
 def chef_revenue(chef: User = Depends(current_chef), db: Session = Depends(get_db)) -> dict:
+    """Return the chef's wallet balance and transfers received."""
     row = settings_row(db)
     result = wallet_summary(db, [chef.manager_id] if chef.manager_id else [], row, chef.id)
     db.commit()
