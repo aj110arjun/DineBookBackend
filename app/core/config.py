@@ -96,6 +96,29 @@ class Settings(BaseSettings):
     table_combination_joinable_shapes: str = "square,rectangle"
     table_recommendation_limit: int = Field(default=5, ge=1, le=20)
 
+    # Background processing (Celery + Redis). Disabled by default: with
+    # CELERY_ENABLED=false every job runs exactly as before (in-process).
+    celery_enabled: bool = False
+    # Run the periodic jobs from Celery Beat and stop the in-process asyncio
+    # loops in the API workers. Only set this when one Beat process is running.
+    celery_beat_enabled: bool = False
+    # REDIS_URL is used for short-lived coordination keys (single-run locks,
+    # reminder claims); the broker and result backend have their own databases.
+    redis_url: str = "redis://localhost:6379/0"
+    celery_broker_url: str = "redis://localhost:6379/1"
+    # Empty = no result backend (results are not needed: every task records its
+    # outcome in PostgreSQL or the logs).
+    celery_result_backend: str = ""
+    celery_result_expires_seconds: int = Field(default=3600, ge=60, le=7 * 86400)
+    celery_broker_connect_timeout_seconds: float = Field(default=2.0, ge=0.5, le=30)
+    celery_task_soft_time_limit_seconds: int = Field(default=60, ge=5, le=3600)
+    celery_task_time_limit_seconds: int = Field(default=90, ge=10, le=3600)
+    celery_email_max_retries: int = Field(default=5, ge=0, le=20)
+    # Minutes before a confirmed reservation that the reminder goes out; 0 disables reminders.
+    reservation_reminder_lead_minutes: int = Field(default=120, ge=0, le=48 * 60)
+    # Read-only Razorpay check of expired holds (logs captured-but-unapplied payments).
+    payment_reconciliation_enabled: bool = False
+
     order_tax_percent: Decimal = Field(default=Decimal("18.00"), ge=0, le=100)
 
     ai_support_enabled: bool = Field(
@@ -162,6 +185,15 @@ class Settings(BaseSettings):
             raise ValueError("GOOGLE_REDIRECT_URI must be the public backend /api/auth/customer/google/callback URL.")
         return value
 
+    @field_validator("redis_url", "celery_broker_url", "celery_result_backend")
+    @classmethod
+    def validate_redis_urls(cls, value: str) -> str:
+        if value and urlsplit(value).scheme not in {"redis", "rediss"}:
+            raise ValueError(
+                "REDIS_URL, CELERY_BROKER_URL and CELERY_RESULT_BACKEND must be redis:// or rediss:// URLs."
+            )
+        return value
+
     @field_validator("restaurant_timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
@@ -188,8 +220,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def enforce_production_safety(self) -> "Settings":
+        if self.celery_beat_enabled and not self.celery_enabled:
+            raise ValueError("CELERY_BEAT_ENABLED requires CELERY_ENABLED=true.")
+        if self.celery_task_time_limit_seconds <= self.celery_task_soft_time_limit_seconds:
+            raise ValueError("CELERY_TASK_TIME_LIMIT_SECONDS must be greater than the soft limit.")
         if not self.is_production:
             return self
+        if self.celery_enabled:
+            for url in (self.redis_url, self.celery_broker_url, self.celery_result_backend):
+                parts = urlsplit(url) if url else None
+                if parts and parts.scheme == "redis" and parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
+                    raise ValueError("Remote production Redis requires TLS (rediss://).")
         inference_url = urlsplit(self.ollama_base_url)
         if inference_url.scheme != "https" and inference_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise ValueError("Remote production inference requires HTTPS.")

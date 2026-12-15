@@ -1,0 +1,7 @@
+# Optional Celery monitoring UI (Flower). Install only where Flower runs:
+#   venv/bin/python -m pip install -r requirements.txt -r requirements-monitoring.txt
+flower==2.2.0
+humanize==4.17.0
+prometheus_client==0.26.0
+pytz==2026.6
+tornado==6.6.2

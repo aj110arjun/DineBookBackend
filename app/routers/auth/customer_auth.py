@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.core.config import reveal, settings
-from app.core.email import send_branded_email
+from app.tasks.dispatch import dispatch_email
 from app.core.otp import verification_code_expired
 from app.core.security import create_access_token, hash_password, verify_secret, validate_new_password
 from app.db.database import get_db
@@ -81,9 +81,14 @@ class CustomerPasswordChangeRequest(PasswordChangeRequest):
     pass
 
 
+# Codes expire after 2 minutes; a queued e-mail older than that is useless.
+OTP_EMAIL_EXPIRES_SECONDS = 120
+
+
 def send_verification_email(email: str, code: str) -> None:
-    """Email a customer their account confirmation code."""
-    send_branded_email(
+    """Email a customer their account confirmation code (queued; dropped if undelivered before it expires)."""
+    dispatch_email(
+        expires_seconds=OTP_EMAIL_EXPIRES_SECONDS,
         to=email,
         subject="Your DineBook confirmation code",
         title="Confirm your email",
@@ -113,8 +118,9 @@ def issue_verification_code(db: Session, email: str) -> None:
 
 
 def send_password_reset_email(email: str, code: str) -> None:
-    """Email a customer their password reset code."""
-    send_branded_email(
+    """Email a customer their password reset code (queued; dropped if undelivered before it expires)."""
+    dispatch_email(
+        expires_seconds=OTP_EMAIL_EXPIRES_SECONDS,
         to=email,
         subject="Your DineBook password reset code",
         title="Reset your password",

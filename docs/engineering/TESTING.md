@@ -58,6 +58,7 @@ security-setting and AI unit tests still run.
 | `test_smart_allocation.py` | Table Confirmed / Flexi Seating / Table Queue / Fully Booked outcomes, held tables, queue admission (limit, duplicates, idempotency, leave), promotion after cancellation, unfit-entry skip (+ STRICT), offer expiry/decline/wallet + Razorpay acceptance, 20-thread races (promotion, outbox, last table, flexi limit, queue joins), overlap, turnover buffer, duplicate cancellation, refund failure rollback, manager seating assignment, refresh during offer, queue disabled with entries, manager queue/policy APIs |
 | `test_seating_allocation_unit.py` | allocation planner (smallest table, joined groups, flexi limit, held tables), queue order/positions, queue state machine, slot overlap (no DB) |
 | `test_reservation_state.py` | lifecycle transition table, manager subset, terminal states, recommendation reasons (no DB) |
+| `test_celery_tasks.py` | Celery config/timezone, task registration, Beat schedule + switches, settings validation, e-mail success/retry/backoff/max retries/permanent errors/invalid args, OTP redaction, inline fallback on broker failure (real closed port) and 503 contract, task session commit/rollback/close, hold expiry task, confirmation sent once + retry, recovery sweep, reminder window + once-only, cleanup rules, read-only payment reconciliation (no Redis needed) |
 | `test_manager_dashboard_api.py`, `test_frontend_api_contract.py` | existing dashboard contract and frontend path checks |
 
 External services are faked: `fake_razorpay` (conftest) replaces the Razorpay

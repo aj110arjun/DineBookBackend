@@ -1,0 +1,41 @@
+# DineBook Celery Beat: the ONE scheduler for periodic jobs.
+#
+# Run this unit on exactly one machine. Two Beat processes would send every
+# periodic job twice (tasks are idempotent and lock-guarded, but it is waste).
+# Set CELERY_BEAT_ENABLED=true in .env together with this unit so the API
+# stops its in-process loops (restart the API after changing it).
+#
+# Install: sudo cp dinebook-celery-beat.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now dinebook-celery-beat
+
+[Unit]
+Description=DineBook Celery Beat scheduler (single instance)
+After=network-online.target redis-server.service dinebook-celery-worker.service
+Wants=network-online.target redis-server.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/DineBookBackend
+# Settings come from /home/ubuntu/DineBookBackend/.env, which the app reads itself;
+# Environment= lines below override it for this unit only.
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DB_POOL_SIZE=1 DB_MAX_OVERFLOW=0
+# Schedule state lives in /var/lib/dinebook-celery-beat (created by systemd).
+StateDirectory=dinebook-celery-beat
+ExecStart=/home/ubuntu/DineBookBackend/venv/bin/celery -A app.core.celery_app.celery_app beat \
+    --loglevel=INFO --schedule=/var/lib/dinebook-celery-beat/celerybeat-schedule
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dinebook-celery-beat
+
+[Install]
+WantedBy=multi-user.target

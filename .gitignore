@@ -72,3 +72,4 @@ tests/*
 !tests/test_notification_wording.py
 !tests/test_booking_reference.py
 !tests/test_seating_allocation_unit.py
+!tests/test_celery_tasks.py

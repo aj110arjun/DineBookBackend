@@ -42,6 +42,9 @@ module = [
     "app.services.promotional_campaigns",
     "app.schemas.campaigns",
     "app.models.campaigns",
+    "app.core.celery_app",
+    "app.tasks.*",
+    "app.services.reservation_reminders",
 ]
 disallow_untyped_defs = true
 check_untyped_defs = true

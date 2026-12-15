@@ -215,7 +215,7 @@ def test_manager_cannot_desk_confirm_an_expired_hold_whose_table_was_rebooked(cl
 
 
 def test_manager_desk_confirmation_within_hold(client, venue, fake_razorpay, monkeypatch):
-    monkeypatch.setattr("app.routers.restaurants.reservations.send_reservation_confirmation", lambda db, rid: False)
+    monkeypatch.setattr("app.routers.restaurants.reservations.dispatch_reservation_confirmation", lambda rid: None)
     body = start_online_booking(client, venue)
     response = client.post(
         f"/api/manager/reservations/{body['id']}/confirm-payment", headers=auth_headers(venue["manager"])

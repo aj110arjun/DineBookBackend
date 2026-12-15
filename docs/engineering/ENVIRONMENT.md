@@ -20,7 +20,14 @@ shown in `repr()`/logs. Defined in `app/core/config.py`; `.env.example` lists th
 | `RESTAURANT_TIMEZONE` | no | Local timezone for bookings (default `Asia/Kolkata`) |
 | `RESERVATION_HOLD_MINUTES` | no | Razorpay payment hold (default 10) |
 | `RESERVATION_EXPIRY_INTERVAL_SECONDS` | no | Hold-expiry loop interval, `0` disables (default 60) |
+| `TABLE_QUEUE_INTERVAL_SECONDS` | no | Table Queue processing interval, `0` disables (default 30) |
 | `ORDER_TAX_PERCENT` | no | Tax applied after discounts (default 18) |
+| `CELERY_ENABLED` | no | Run background work on Celery workers (default `false` = in-process) |
+| `CELERY_BEAT_ENABLED` | no | Celery Beat owns periodic jobs; API loops stop (needs `CELERY_ENABLED`) |
+| `REDIS_URL`, `CELERY_BROKER_URL` (contain secret), `CELERY_RESULT_BACKEND` | with Celery | Redis for locks/claims, broker, optional result backend; `rediss://` required for remote Redis in production |
+| `CELERY_RESULT_EXPIRES_SECONDS`, `CELERY_BROKER_CONNECT_TIMEOUT_SECONDS`, `CELERY_TASK_SOFT_TIME_LIMIT_SECONDS`, `CELERY_TASK_TIME_LIMIT_SECONDS`, `CELERY_EMAIL_MAX_RETRIES` | no | Celery tuning (see [CELERY.md](CELERY.md)) |
+| `RESERVATION_REMINDER_LEAD_MINUTES` | no | Reminder lead time for confirmed bookings (default 120, `0` disables) |
+| `PAYMENT_RECONCILIATION_ENABLED` | no | Read-only Razorpay check of lapsed holds (default `false`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` (secret), `SMTP_FROM_EMAIL`, `SMTP_USE_TLS` | for e-mail | Verification codes, confirmations |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret), `GOOGLE_REDIRECT_URI` | for Google sign-in | Redirect URI must be `<backend>/api/auth/customer/google/callback` |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (secret) | for uploads | Images and documents |
@@ -34,7 +41,8 @@ shown in `repr()`/logs. Defined in `app/core/config.py`; `.env.example` lists th
 Production start-up refuses to load (validation error) when `APP_ENV` is
 production and: `JWT_SECRET_KEY` is the development default or shorter than 32
 characters, `AUTH_COOKIE_SECURE` is false, or `OLLAMA_BASE_URL` is a remote
-non-HTTPS URL. `POST /api/customer/wallet/manual-topup` (test-mode credits) is
+non-HTTPS URL, or Celery is enabled with a non-local `redis://` URL. Any
+environment rejects `CELERY_BEAT_ENABLED=true` without `CELERY_ENABLED=true`. `POST /api/customer/wallet/manual-topup` (test-mode credits) is
 always disabled in production.
 
 `.env.example` still lists `DB_USERNAME`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`,

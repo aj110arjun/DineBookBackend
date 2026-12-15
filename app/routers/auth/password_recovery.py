@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.core.email import send_branded_email
+from app.tasks.dispatch import dispatch_email
 from app.core.otp import verification_code_expired
 from app.core.security import hash_password, verify_secret, validate_new_password
 from app.db.database import get_db
@@ -45,7 +45,8 @@ class RecoveryResetRequest(RecoveryEmailRequest):
 def send_portal_reset_email(email: str, code: str, role: str) -> None:
     """Email a password reset code to a staff account."""
     role_name = role.capitalize()
-    send_branded_email(
+    dispatch_email(
+        expires_seconds=120,  # the code itself expires after 2 minutes
         to=email,
         subject=f"Your DineBook {role_name.lower()} password reset code",
         title="Reset your password",

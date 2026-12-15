@@ -11,7 +11,9 @@ Razorpay ──webhook──▶ /api/webhooks/razorpay ──────┤
                                                    ├─▶ SMTP (verification codes, confirmations)
                                                    ├─▶ Cloudinary (images, documents)
                                                    ├─▶ Google OAuth (customer sign-in)
-                                                   └─▶ Ollama (customer/manager AI support)
+                                                   ├─▶ Ollama (customer/manager AI support)
+                                                   └─▶ Redis ──▶ Celery worker(s) ◀── Celery Beat
+                                                         (optional; e-mail, reminders, holds, queue, cleanup)
 ```
 
 ## Layers
@@ -50,15 +52,23 @@ explicitly. `get_db()` rolls back and closes the session on exit.
 
 ## Background work
 
+* **Celery (optional, `CELERY_ENABLED`)** — `app/core/celery_app.py` +
+  `app/tasks/`. The API enqueues through `app/tasks/dispatch.py` after commit;
+  if Celery is off or Redis is unreachable the same work runs in-process.
+  Celery Beat (`CELERY_BEAT_ENABLED`) then owns the periodic jobs. See
+  [CELERY.md](CELERY.md).
 * **Reservation hold expiry** — `run_expiry_loop()` runs in every worker
-  (interval `RESERVATION_EXPIRY_INTERVAL_SECONDS`, default 60 s, `0` disables).
-  Rows are claimed with `FOR UPDATE SKIP LOCKED`, so workers never collide.
-* **E-mail after commit** — confirmation e-mails are FastAPI background tasks
-  using their own session (`send_reservation_confirmation_in_background`).
+  (interval `RESERVATION_EXPIRY_INTERVAL_SECONDS`, default 60 s, `0` disables)
+  unless Celery Beat owns it. Rows are claimed with `FOR UPDATE SKIP LOCKED`,
+  so workers never collide.
+* **E-mail after commit** — confirmation e-mails are dispatched as FastAPI
+  background tasks after the response (`dispatch_reservation_confirmation`):
+  a Celery task when enabled, otherwise sent in-process with their own session.
 * **Realtime** — the DB-backed SSE stream (`/api/events/stream`) polls
   `realtime_events`; events are written in the same transaction as the change.
-* There is no job queue; anything that must survive a restart is driven from
-  the database (holds, events, receipts).
+* Anything that must survive a restart is driven from the database (holds,
+  capacity events, `confirmation_email_sent_at`, receipts); the Celery queue
+  only speeds it up, and periodic sweeps recover a lost task.
 
 ## Known structural debt
 

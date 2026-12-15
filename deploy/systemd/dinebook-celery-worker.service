@@ -1,0 +1,43 @@
+# DineBook Celery worker: e-mail, reminders, hold expiry, Table Queue, cleanup.
+#
+# Paths assume /home/ubuntu/DineBookBackend and user `ubuntu`; adjust both.
+# Concurrency: 2 prefork processes suits a t3.small (2 GB). Use 1 on a
+# t3.micro (1 GB) and 3-4 on a t3.medium. Each process uses ~100-150 MB.
+#
+# Install: sudo cp dinebook-celery-worker.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now dinebook-celery-worker
+
+[Unit]
+Description=DineBook Celery worker
+After=network-online.target redis-server.service
+Wants=network-online.target redis-server.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/DineBookBackend
+# Settings come from /home/ubuntu/DineBookBackend/.env, which the app reads itself;
+# Environment= lines below override it for this unit only.
+# Small DB pool per worker process: concurrency x (size + overflow) connections at most.
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DB_POOL_SIZE=2 DB_MAX_OVERFLOW=2
+ExecStart=/home/ubuntu/DineBookBackend/venv/bin/celery -A app.core.celery_app.celery_app worker \
+    --loglevel=INFO --concurrency=2 --queues=default,email --hostname=dinebook-worker@%%h \
+    --without-gossip --without-mingle
+# SIGTERM = warm shutdown: finish running tasks (hard limit 90 s), take no new ones.
+KillSignal=SIGTERM
+TimeoutStopSec=120
+Restart=always
+RestartSec=10
+# Recycle the worker if it ever grows past this (leak guard).
+MemoryMax=900M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dinebook-celery-worker
+
+[Install]
+WantedBy=multi-user.target

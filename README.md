@@ -59,6 +59,7 @@ Start with [`docs/engineering/`](docs/engineering/):
 | [ENVIRONMENT.md](docs/engineering/ENVIRONMENT.md) | Every environment variable (names and purpose only) |
 | [TESTING.md](docs/engineering/TESTING.md) | Isolated test database, running lint/type/test/security checks |
 | [DEPLOYMENT.md](docs/engineering/DEPLOYMENT.md) | Deployment steps and checklist |
+| [CELERY.md](docs/engineering/CELERY.md) | Celery + Redis background tasks, Beat schedule, EC2/systemd setup, monitoring, troubleshooting |
 | [AUDIT-2026-12-01.md](docs/engineering/AUDIT-2026-12-01.md) / [REFACTOR_REPORT-2026-12-01.md](docs/engineering/REFACTOR_REPORT-2026-12-01.md) | Code-quality audit and what changed |
 
 ## Quality checks

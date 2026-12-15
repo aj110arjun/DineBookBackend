@@ -1,8 +1,9 @@
 # Deployment
 
-The API runs on AWS EC2 behind Nginx (per the project owner). No Nginx,
-systemd, Docker or CI configuration is stored in this repository; the steps
-below describe what a deploy needs. Deploys require the owner's approval.
+The API runs on AWS EC2 behind Nginx (per the project owner). Reference
+systemd units for the API, the Celery worker, Celery Beat and Flower, plus
+Redis hardening settings, are in `deploy/` (see [CELERY.md](CELERY.md)); no
+Docker or CI configuration is stored here. Deploys require the owner's approval.
 
 ## Checklist
 
@@ -38,12 +39,18 @@ below describe what a deploy needs. Deploys require the owner's approval.
 8. **Smoke test**: `GET /api/health` → 200; `OPTIONS /api/auth/admin/login`
    with the frontend `Origin` returns `Access-Control-Allow-Origin`; sign in on
    each portal.
-9. **Background work**: the hold-expiry loop starts automatically in each
-   worker (`RESERVATION_EXPIRY_INTERVAL_SECONDS`); nothing else to schedule.
+9. **Background work**: with `CELERY_ENABLED=false` (default) the hold-expiry
+   and Table Queue loops start automatically in each Uvicorn worker and e-mail
+   is sent in-process; nothing else to run. With Celery: install Redis, run
+   the `dinebook-celery-worker` and exactly one `dinebook-celery-beat` unit,
+   set `CELERY_ENABLED=true` and `CELERY_BEAT_ENABLED=true` — full steps in
+   [CELERY.md](CELERY.md#aws-ec2-deployment).
 
 ## Rollback
 
-Redeploy the previous commit. Migrations in this refactor: **none** were
+Redeploy the previous commit. To back out Celery alone, set
+`CELERY_ENABLED=false` and `CELERY_BEAT_ENABLED=false`, restart the API and
+stop the worker/Beat units. Migrations in this refactor: **none** were
 added, so no schema rollback is involved. For future migrations, prefer
 forward fixes; the downgrade chain is known to be broken below the current
 head (see [DATABASE.md](DATABASE.md)).

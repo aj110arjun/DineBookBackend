@@ -85,8 +85,13 @@ def _invoice_totals(
     return has_preorder, preorder_amount, preorder_discount, preorder_subtotal, paid, due, rows
 
 
-def send_reservation_confirmation(db: Session, reservation_id: uuid.UUID) -> bool:
-    """Send a branded confirmation once, after the mandatory reservation fee is paid."""
+def send_reservation_confirmation(db: Session, reservation_id: uuid.UUID, *, raise_on_failure: bool = False) -> bool:
+    """Send a branded confirmation once, after the mandatory reservation fee is paid.
+
+    The row lock plus ``confirmation_email_sent_at`` make this idempotent, so
+    duplicate tasks or sweeps never send twice. With ``raise_on_failure`` a
+    delivery failure is re-raised (after rollback) so a Celery task can retry.
+    """
 
     item = db.query(Reservation).filter(Reservation.id == reservation_id).with_for_update().first()
     if (
@@ -177,6 +182,8 @@ def send_reservation_confirmation(db: Session, reservation_id: uuid.UUID) -> boo
     except Exception:
         logger.exception("Failed to send reservation confirmation email for %s", reservation_id)
         db.rollback()
+        if raise_on_failure:
+            raise
         return False
     item.confirmation_email_sent_at = datetime.now(timezone.utc)
 
