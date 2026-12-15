@@ -1,0 +1,31 @@
+# Optional: Flower monitoring UI, bound to localhost only.
+# Reach it through an SSH tunnel (see docs/engineering/CELERY.md), never a public port.
+# Requires: venv/bin/python -m pip install -r requirements-monitoring.txt
+# Put FLOWER_BASIC_AUTH=user:long-random-password in /etc/dinebook/flower.env (chmod 600).
+
+[Unit]
+Description=DineBook Flower (Celery monitoring)
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/DineBookBackend
+# Settings come from /home/ubuntu/DineBookBackend/.env, which the app reads itself;
+# Environment= lines below override it for this unit only.
+EnvironmentFile=/etc/dinebook/flower.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/ubuntu/DineBookBackend/venv/bin/celery -A app.core.celery_app.celery_app flower \
+    --address=127.0.0.1 --port=5555 --url_prefix=flower --persistent=False --max_tasks=5000
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+SyslogIdentifier=dinebook-flower
+
+[Install]
+WantedBy=multi-user.target

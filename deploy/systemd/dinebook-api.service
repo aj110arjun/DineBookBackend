@@ -1,0 +1,39 @@
+# DineBook FastAPI backend (Uvicorn behind Nginx).
+#
+# REFERENCE UNIT. The production API already runs under a unit of its own:
+# compare first (`systemctl cat <your-api-unit>`) and only adopt the lines you
+# need. Paths assume the backend lives in /home/ubuntu/DineBookBackend and runs
+# as `ubuntu`; change both if your instance differs.
+#
+# Install: sudo cp dinebook-api.service /etc/systemd/system/ && sudo systemctl daemon-reload
+
+[Unit]
+Description=DineBook API (FastAPI/Uvicorn)
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/DineBookBackend
+# Settings come from /home/ubuntu/DineBookBackend/.env, which the app reads itself;
+# Environment= lines below override it for this unit only.
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/ubuntu/DineBookBackend/venv/bin/python -m uvicorn app.main:app \
+    --host 127.0.0.1 --port 8000 --workers 2 \
+    --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dinebook-api
+
+[Install]
+WantedBy=multi-user.target

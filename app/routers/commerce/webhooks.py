@@ -22,7 +22,7 @@ from app.models.reservation import Reservation, ReservationFulfillmentType, Rese
 from app.services.notifications import create_notification, notify_wallet_transaction
 from app.services import razorpay
 from app.services.reservation_booking import apply_captured_payment, cancel_reservation_record
-from app.services.reservation_email import send_reservation_confirmation_in_background
+from app.tasks.dispatch import dispatch_reservation_confirmation
 
 router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
 logger = logging.getLogger(__name__)
@@ -72,11 +72,12 @@ async def razorpay_webhook(request: Request, background_tasks: BackgroundTasks) 
         raise HTTPException(status_code=400, detail="Webhook payload is malformed.")
 
     # The synchronous database work (row locks, ledger writes) runs in the
-    # threadpool so it never blocks the event loop; e-mail goes out after the
-    # response as a background task.
+    # threadpool so it never blocks the event loop; the confirmation e-mail is
+    # enqueued after the response (Celery worker, or in-process when disabled).
+    # The e-mail never proves payment: only the verified event above does.
     result, confirmed_reservation_id = await run_in_threadpool(process_razorpay_event, provider_event_id, payload)
     if confirmed_reservation_id is not None:
-        background_tasks.add_task(send_reservation_confirmation_in_background, confirmed_reservation_id)
+        background_tasks.add_task(dispatch_reservation_confirmation, confirmed_reservation_id)
     return result
 
 

@@ -17,7 +17,7 @@ from app.models.menu import Category, Food
 from app.models.user import User, UserRole
 from app.services.notifications import create_notification
 from app.services.menu_listing import menu_page
-from app.core.email import send_branded_email
+from app.tasks.dispatch import dispatch_email
 from app.routers.auth.admin_auth import current_admin
 
 
@@ -69,7 +69,8 @@ def suspend_restaurant(
     reason = payload.reason.strip() or "Please contact DineBook support for more information."
     email_sent = False
     try:
-        send_branded_email(
+        # Queued after the commit above; inline only when the broker is unavailable.
+        dispatch_email(
             to=manager.email,
             subject=f"{restaurant.name} has been suspended on DineBook",
             title="Restaurant temporarily suspended",

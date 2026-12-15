@@ -7,11 +7,13 @@ FastAPI API serving four portals (customer, manager, chef, platform admin) for r
 - PostgreSQL via SQLAlchemy 2.x (sync `Session`, `psycopg` 3 driver), Alembic migrations
 - Auth: argon2 password hashing (`pwdlib`), self-signed JWT in an HTTP-only cookie, Google OAuth (customers only)
 - Integrations: SMTP email, Cloudinary (images/documents), Razorpay (payments + webhooks), Ollama (`httpx.AsyncClient`) for customer/manager AI
-- No Redis / job queue / WebSockets: realtime is DB-backed SSE (`/api/events/stream`)
+- Optional Celery + Redis background tasks (`CELERY_ENABLED`, default off → in-process); no WebSockets: realtime is DB-backed SSE (`/api/events/stream`). See `docs/engineering/CELERY.md`
 
 ## Commands (run from this directory)
 ```bash
 venv/bin/python -m uvicorn app.main:app --reload     # API on :8000, docs at /docs
+venv/bin/celery -A app.core.celery_app.celery_app worker -l info -Q default,email   # needs Redis + CELERY_ENABLED=true
+venv/bin/celery -A app.core.celery_app.celery_app beat -l info                      # ONE instance only
 venv/bin/alembic current                             # read-only
 venv/bin/alembic upgrade head                        # LOCAL DB ONLY
 venv/bin/alembic revision -m "describe change"       # new migration
@@ -31,6 +33,7 @@ app/
   schemas/         # Pydantic request/response models
   routers/<area>/  # auth, admin, manager, chef, customer, restaurants, commerce, events
   services/        # business logic called by routers
+  tasks/           # Celery tasks; enqueue only via tasks/dispatch.py, after commit
   scripts/         # create_admin.py
 alembic/versions/  # migrations
 docs/              # per-feature notes (read the relevant one before changing that feature)
@@ -84,6 +87,6 @@ Every new router must be imported and `app.include_router(...)`'d in `app/main.p
 - Uploads go to Cloudinary; respect `MAX_IMAGE_UPLOAD_SIZE_MB` and body-size limits.
 
 ## Deployment
-- Runs on AWS EC2 behind Nginx (per project owner); no deploy scripts, Nginx or systemd config are in this repo.
+- Runs on AWS EC2 behind Nginx (per project owner); reference systemd units (API, Celery worker, Celery Beat, Flower) and Redis settings are in `deploy/` — compare with the live units before changing anything.
 - Any deploy needs migrations applied with the same `DATABASE_URL` the API uses. Do **not** deploy, SSH to servers, or change AWS resources without explicit approval.
 - Never commit or push without the owner's permission.

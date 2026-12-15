@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.cloudinary import delete_file, upload_file
 from app.core.config import settings
-from app.core.email import send_branded_email
+from app.tasks.dispatch import dispatch_email
 from app.core.otp import verification_code_expired
 from app.core.phone import get_restaurant_phone_error
 from app.core.security import (
@@ -99,8 +99,9 @@ class RestaurantCoordinatesRequest(BaseModel):
 
 
 def send_manager_verification_email(email: str, code: str) -> None:
-    """Email a prospective manager their confirmation code."""
-    send_branded_email(
+    """Email a prospective manager their confirmation code (queued; dropped if undelivered before it expires)."""
+    dispatch_email(
+        expires_seconds=120,  # the code itself expires after 2 minutes
         to=email,
         subject="Your DineBook confirmation code",
         title="Confirm your email",

@@ -43,7 +43,7 @@ from app.models.user import User
 from app.models.wallet import WalletAccount, WalletTransaction, WalletTransactionType
 from app.models.realtime import RealtimeEvent
 from app.services.notifications import create_notification
-from app.services.reservation_email import send_reservation_confirmation, send_reservation_confirmation_in_background
+from app.tasks.dispatch import dispatch_released_capacity, dispatch_reservation_confirmation
 from app.services.restaurant_wallet import record_restaurant_payment
 from app.services import razorpay
 from app.services.reservation_booking import (  # noqa: F401 - re-exported for existing importers
@@ -94,9 +94,8 @@ from app.services.seating_allocation import (
     lock_policy,
     slot_window,
 )
-from app.services.table_queue import enqueue_capacity_event, process_capacity_events
+from app.services.table_queue import enqueue_capacity_event
 from app.models.seating import ReservationStatusEvent
-from app.db.database import SessionLocal
 
 
 logger = logging.getLogger(__name__)
@@ -1306,7 +1305,7 @@ def create_reservation(
         )
     db.refresh(item)
     if item.status == ReservationStatus.CONFIRMED and item.payment_status == PaymentStatus.PAID:
-        background_tasks.add_task(send_reservation_confirmation_in_background, item.id)
+        background_tasks.add_task(dispatch_reservation_confirmation, item.id)
     result = reservation_data(item, db, audience="customer")
     if checkout:
         result["payment_checkout"] = checkout
@@ -1507,7 +1506,7 @@ def verify_reservation_payment(
         raise HTTPException(status_code=404, detail="Reservation not found.")
     if item.payment_status == PaymentStatus.PAID:
         if item.status == ReservationStatus.CONFIRMED:
-            background_tasks.add_task(send_reservation_confirmation_in_background, item.id)
+            background_tasks.add_task(dispatch_reservation_confirmation, item.id)
         return reservation_data(item, db, audience="customer")
     if item.payment_method != PaymentMethod.RAZORPAY or item.razorpay_order_id != payload.razorpay_order_id:
         raise HTTPException(status_code=409, detail="Payment does not match this reservation.")
@@ -1572,20 +1571,18 @@ def verify_reservation_payment(
     if not paid:
         raise HTTPException(status_code=409, detail=item.status_reason)
     db.refresh(item)
-    background_tasks.add_task(send_reservation_confirmation_in_background, item.id)
+    background_tasks.add_task(dispatch_reservation_confirmation, item.id)
     return reservation_data(item, db, audience="customer")
 
 
 def process_released_capacity() -> None:
     """Best-effort immediate queue promotion after a commit that released capacity.
 
-    The periodic worker (``app.services.table_queue_worker``) processes the same
-    outbox rows, so a failure here only delays promotion.
+    Runs on a Celery worker when Celery is enabled (in-process otherwise). The
+    periodic job (Celery Beat or ``app.services.table_queue_worker``) processes
+    the same outbox rows, so a failure here only delays promotion.
     """
-    try:
-        process_capacity_events(SessionLocal)
-    except Exception:
-        logger.exception("Immediate capacity processing failed; the worker will retry")
+    dispatch_released_capacity()
 
 
 @customer_router.post("/{reservation_id}/cancel")
@@ -2127,8 +2124,8 @@ def manager_confirm_payment(
     confirm_desk_payment(db, item, manager)
     db.commit()
     db.refresh(item)
-    send_reservation_confirmation(db, item.id)
-    db.refresh(item)
+    # E-mail after the response; the request no longer waits for SMTP.
+    background_tasks.add_task(dispatch_reservation_confirmation, item.id)
     return reservation_data(item, db)
 
 

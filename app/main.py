@@ -122,11 +122,16 @@ from app.routers.restaurants.table_queue import (
 
 @asynccontextmanager
 async def lifespan(app):
-    """Run the reservation-expiry and table-queue background workers for the lifetime of the app."""
+    """Run the reservation-expiry and table-queue background workers for the lifetime of the app.
+
+    With ``CELERY_BEAT_ENABLED=true`` these jobs run on Celery Beat/workers
+    instead (``app.core.celery_app``) and the in-process loops stay off.
+    """
     tasks = []
-    if settings.reservation_expiry_interval_seconds > 0:
+    in_process_jobs = not settings.celery_beat_enabled
+    if in_process_jobs and settings.reservation_expiry_interval_seconds > 0:
         tasks.append(asyncio.create_task(run_expiry_loop(), name="reservation-hold-expiry"))
-    if settings.table_queue_interval_seconds > 0:
+    if in_process_jobs and settings.table_queue_interval_seconds > 0:
         tasks.append(asyncio.create_task(run_table_queue_loop(), name="table-queue-promotion"))
     try:
         yield
