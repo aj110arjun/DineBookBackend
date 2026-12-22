@@ -44,6 +44,7 @@ tests/*
 !tests/test_manager_ai.py
 !tests/test_ollama_service.py
 !tests/test_manager_dashboard_api.py
+!tests/test_manager_menu_images.py
 !tests/test_frontend_api_contract.py
 !tests/fixtures/
 !tests/fixtures/manager_dashboard_response.json

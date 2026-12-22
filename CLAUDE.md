@@ -77,7 +77,6 @@ Every new router must be imported and `app.include_router(...)`'d in `app/main.p
 - pytest; config in `pyproject.toml`. Database tests need `TEST_DATABASE_URL` pointing at a local throwaway database whose name contains `test` (the suite refuses anything else and never uses `DATABASE_URL`/`.env`). Without it they skip. Setup: `docs/engineering/TESTING.md`.
 - Factories in `tests/factories.py`; Razorpay is faked with the `fake_razorpay` fixture.
 - `.gitignore` ignores `tests/` except an allow-list; add `!tests/<file>` for every new test file.
-- README mentions `app.seed_demo`, which is not present in this checkout.
 
 ## Security rules
 - Never read, print or commit `.env`; use `.env.example` for variable names. Settings are defined in `app/core/config.py`.
