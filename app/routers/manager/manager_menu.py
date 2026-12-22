@@ -148,6 +148,34 @@ def owned_category(category_id: uuid.UUID, restaurant_id: uuid.UUID, db: Session
     return category
 
 
+async def read_menu_image(image: UploadFile) -> bytes:
+    """Read an uploaded dish image, rejecting wrong types, empty or oversized files and spoofed content."""
+    if image.content_type not in ALLOWED_MENU_IMAGE_TYPES:
+        raise HTTPException(status_code=400, detail="Dish images must be JPEG, PNG, or WebP.")
+    content = await image.read(MAX_MENU_IMAGE_SIZE + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail="Choose an image to upload.")
+    if len(content) > MAX_MENU_IMAGE_SIZE:
+        raise HTTPException(status_code=413, detail="Dish images must be 10 MB or smaller.")
+    valid_signature = (
+        (image.content_type == "image/jpeg" and content.startswith(b"\xff\xd8\xff"))
+        or (image.content_type == "image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (image.content_type == "image/webp" and content.startswith(b"RIFF") and content[8:12] == b"WEBP")
+    )
+    if not valid_signature:
+        raise HTTPException(status_code=400, detail="The uploaded file does not match its image type.")
+    return content
+
+
+def store_menu_image(content: bytes, restaurant_id: uuid.UUID, food_id: uuid.UUID) -> tuple[str, str]:
+    """Upload a validated dish image to Cloudinary and return its public ID and URL."""
+    result = upload_file(content, folder=f"dinebook/restaurants/{restaurant_id}/menu/{food_id}", resource_type="image")
+    public_id, secure_url = result.get("public_id"), result.get("secure_url")
+    if not public_id or not secure_url:
+        raise RuntimeError("Image provider did not return a public ID and URL.")
+    return public_id, secure_url
+
+
 def apply_food_payload(food: Food, payload: FoodPayload) -> None:
     """Copy the editable fields of a food request onto the database row."""
     for key in ("category_id", "name", "description", "is_available"):
@@ -269,26 +297,38 @@ def delete_category(
 
 
 @router.post("/food", status_code=status.HTTP_201_CREATED)
-def create_food(
+async def create_food(
     payload: str = Form(...),
+    image: UploadFile | None = File(default=None),
     manager: User = Depends(current_manager),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Create a food in one of the manager's categories."""
+    """Create a food in one of the manager's categories, optionally with its image."""
     restaurant = owned_restaurant(manager, db)
     try:
         data = FoodPayload.model_validate_json(payload)
     except Exception as exc:
         raise HTTPException(status_code=422, detail="Invalid dish details.") from exc
     owned_category(data.category_id, restaurant.id, db)
-    food = Food(restaurant_id=restaurant.id, category_id=data.category_id, name=data.name)
+    content = await read_menu_image(image) if image is not None else None
+    # Explicit id so the image can be uploaded under the food's folder before the single commit.
+    food = Food(id=uuid.uuid4(), restaurant_id=restaurant.id, category_id=data.category_id, name=data.name)
     apply_food_payload(food, data)
+    public_id = None
     try:
         db.add(food)
+        if content is not None:
+            public_id, secure_url = store_menu_image(content, restaurant.id, food.id)
+            db.add(FoodImage(food_item_id=food.id, image_url=secure_url, public_id=public_id, display_order=0))
         db.commit()
         db.refresh(food)
     except Exception as exc:
         db.rollback()
+        if public_id:
+            try:
+                delete_file(public_id)
+            except Exception:
+                logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to save this menu item.") from exc
     return food_dict(food)
 
@@ -415,30 +455,12 @@ async def upload_food_image(
     """Upload or replace a food's image."""
     restaurant = owned_restaurant(manager, db)
     food = owned_food(food_id, restaurant.id, db)
-    if image.content_type not in ALLOWED_MENU_IMAGE_TYPES:
-        raise HTTPException(status_code=400, detail="Dish images must be JPEG, PNG, or WebP.")
-    content = await image.read(MAX_MENU_IMAGE_SIZE + 1)
-    if not content:
-        raise HTTPException(status_code=400, detail="Choose an image to upload.")
-    if len(content) > MAX_MENU_IMAGE_SIZE:
-        raise HTTPException(status_code=413, detail="Dish images must be 10 MB or smaller.")
-    valid_signature = (
-        (image.content_type == "image/jpeg" and content.startswith(b"\xff\xd8\xff"))
-        or (image.content_type == "image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
-        or (image.content_type == "image/webp" and content.startswith(b"RIFF") and content[8:12] == b"WEBP")
-    )
-    if not valid_signature:
-        raise HTTPException(status_code=400, detail="The uploaded file does not match its image type.")
+    content = await read_menu_image(image)
     existing = db.query(FoodImage).filter(FoodImage.food_item_id == food.id).first()
     new_public_id = None
     old_public_id = existing.public_id if existing else None
     try:
-        result = upload_file(
-            content, folder=f"dinebook/restaurants/{restaurant.id}/menu/{food.id}", resource_type="image"
-        )
-        new_public_id, secure_url = result.get("public_id"), result.get("secure_url")
-        if not new_public_id or not secure_url:
-            raise RuntimeError("Image provider did not return a public ID and URL.")
+        new_public_id, secure_url = store_menu_image(content, restaurant.id, food.id)
         if existing:
             existing.image_url = secure_url
             existing.public_id = new_public_id
