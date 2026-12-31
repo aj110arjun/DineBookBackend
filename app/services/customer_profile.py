@@ -9,7 +9,7 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.cloudinary import delete_file, upload_file
+from app.core.storage import delete_file, storage_configured, upload_file
 from app.core.config import settings
 from app.models.user import User
 from app.schemas.customer import CustomerProfileUpdate
@@ -54,7 +54,7 @@ def validated_avatar(image: UploadFile, *, label: str = "Profile photos") -> byt
 
 
 def cleanup_avatar(public_id: str | None) -> None:
-    """Delete an old avatar from Cloudinary, ignoring failures."""
+    """Delete an old avatar from storage, ignoring failures."""
     if not public_id:
         return
     try:
@@ -81,7 +81,7 @@ def update_profile(db: Session, customer: User, payload: CustomerProfileUpdate) 
 def replace_avatar(db: Session, customer: User, image: UploadFile, *, folder: str = "customer-avatars") -> User:
     """Upload a new avatar and replace the old one."""
     content = validated_avatar(image)
-    if not all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret)):
+    if not storage_configured():
         raise HTTPException(status_code=503, detail="Profile photo uploads are currently unavailable.")
     new_public_id = None
     try:

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db.database import get_db
 from app.models.menu import Category, Food, FoodImage, FoodVariant
-from app.core.cloudinary import delete_file, upload_file
+from app.core.storage import delete_file, upload_file
 from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.routers.auth.manager_auth import current_manager
@@ -168,7 +168,7 @@ async def read_menu_image(image: UploadFile) -> bytes:
 
 
 def store_menu_image(content: bytes, restaurant_id: uuid.UUID, food_id: uuid.UUID) -> tuple[str, str]:
-    """Upload a validated dish image to Cloudinary and return its public ID and URL."""
+    """Upload a validated dish image to storage and return its public ID and URL."""
     result = upload_file(content, folder=f"dinebook/restaurants/{restaurant_id}/menu/{food_id}", resource_type="image")
     public_id, secure_url = result.get("public_id"), result.get("secure_url")
     if not public_id or not secure_url:
@@ -328,7 +328,7 @@ async def create_food(
             try:
                 delete_file(public_id)
             except Exception:
-                logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
+                logger.warning("Could not delete an S3 image during cleanup", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to save this menu item.") from exc
     return food_dict(food)
 
@@ -478,13 +478,13 @@ async def upload_food_image(
             try:
                 delete_file(new_public_id)
             except Exception:
-                logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
+                logger.warning("Could not delete an S3 image during cleanup", exc_info=True)
         raise HTTPException(status_code=502, detail="Unable to store this dish image.") from exc
     if old_public_id and old_public_id != new_public_id:
         try:
             delete_file(old_public_id, resource_type="image")
         except Exception:
-            logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
+            logger.warning("Could not delete an S3 image during cleanup", exc_info=True)
     return {"id": str(item.id), "image_url": item.image_url}
 
 
@@ -505,5 +505,5 @@ def delete_food_image(
         try:
             delete_file(public_id, resource_type="image")
         except Exception:
-            logger.warning("Could not delete a Cloudinary image during cleanup", exc_info=True)
+            logger.warning("Could not delete an S3 image during cleanup", exc_info=True)
     return {"message": "Dish image deleted."}

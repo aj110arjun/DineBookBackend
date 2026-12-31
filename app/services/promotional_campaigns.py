@@ -584,7 +584,7 @@ def _cleanup_banner(public_id: str | None) -> None:
     if not public_id:
         return
     try:
-        from app.core.cloudinary import delete_file
+        from app.core.storage import delete_file
 
         delete_file(public_id, resource_type="image")
     except Exception:  # noqa: BLE001 - storage cleanup must never fail the request
@@ -593,12 +593,12 @@ def _cleanup_banner(public_id: str | None) -> None:
 
 def replace_banner(db: Session, scope: CampaignScope, campaign_id: uuid.UUID, image: UploadFile) -> dict[str, Any]:
     """Upload a campaign banner and replace the old one."""
-    from app.core.cloudinary import upload_file
+    from app.core.storage import storage_configured, upload_file
     from app.services.customer_profile import validated_avatar
 
     _owned(db, scope, campaign_id)  # 404 before reading the upload
     content = validated_avatar(image, label="Campaign banners")
-    if not all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret)):
+    if not storage_configured():
         raise HTTPException(status_code=503, detail="Banner uploads are currently unavailable.")
     db.commit()  # no lock or transaction is held during the upload
     new_public_id = None

@@ -1,4 +1,4 @@
-"""Cloudinary upload and delete helpers for menu images and restaurant documents."""
+"""Cloudinary media backend (used when ``DEBUG`` is true)."""
 
 import cloudinary
 import cloudinary.uploader
@@ -11,6 +11,11 @@ cloudinary.config(
     api_key=settings.cloudinary_api_key,
     api_secret=reveal(settings.cloudinary_api_secret),
 )
+
+
+def configured() -> bool:
+    """Return whether all Cloudinary credentials are set."""
+    return all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret))
 
 
 def upload_file(file, folder: str, resource_type: str = "auto"):

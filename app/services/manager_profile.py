@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.cloudinary import upload_file
+from app.core.storage import storage_configured, upload_file
 from app.core.config import settings
 from app.models.restaurant import Restaurant, RestaurantStatus
 from app.models.restaurant_document import RestaurantDocument, RestaurantDocumentType
@@ -125,7 +125,7 @@ def replace_branding(db, manager, image):
     """Upload a new branding image and replace the old one."""
     restaurant = owned_restaurant(db, manager)
     content = validated_avatar(image, label="Restaurant images")
-    if not all((settings.cloudinary_cloud_name, settings.cloudinary_api_key, settings.cloudinary_api_secret)):
+    if not storage_configured():
         raise HTTPException(503, "Restaurant image uploads are currently unavailable.")
     public_id = None
     try:
@@ -168,6 +168,6 @@ def replace_branding(db, manager, image):
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(502, "Unable to save the restaurant image. Please try again.") from exc
-    # Existing document rows contain no Cloudinary public IDs. Retain detached
+    # Existing document rows contain no storage public IDs. Retain detached
     # assets instead of guessing an ID and deleting a potentially unrelated file.
     return restaurant_details(db, restaurant)

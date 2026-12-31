@@ -6,7 +6,7 @@ FastAPI API serving four portals (customer, manager, chef, platform admin) for r
 - Python 3.12+, FastAPI, Pydantic v2 + pydantic-settings, Uvicorn
 - PostgreSQL via SQLAlchemy 2.x (sync `Session`, `psycopg` 3 driver), Alembic migrations
 - Auth: argon2 password hashing (`pwdlib`), self-signed JWT in an HTTP-only cookie, Google OAuth (customers only)
-- Integrations: SMTP email, Cloudinary (images/documents), Razorpay (payments + webhooks), Ollama (`httpx.AsyncClient`) for customer/manager AI
+- Integrations: SMTP email, media storage (images/documents): AWS S3 via boto3, or Cloudinary when `DEBUG=true`, Razorpay (payments + webhooks), Ollama (`httpx.AsyncClient`) for customer/manager AI
 - Optional Celery + Redis background tasks (`CELERY_ENABLED`, default off → in-process); no WebSockets: realtime is DB-backed SSE (`/api/events/stream`). See `docs/engineering/CELERY.md`
 
 ## Commands (run from this directory)
@@ -27,7 +27,7 @@ The virtualenv is `venv/` (git-ignored). Starting the API does **not** create ta
 app/
   main.py          # FastAPI app, security-header/origin middleware, CORS, router registration, /api/health
   middleware.py    # RequestGuardMiddleware: per-IP DB-backed rate limiting + request log
-  core/            # config.py (Settings from .env), security.py (hash/JWT), email, cloudinary, otp, phone
+  core/            # config.py (Settings from .env), security.py (hash/JWT), email, storage (facade) + s3 / cloudinary backends, otp, phone
   db/database.py   # engine, SessionLocal, Base, get_db() dependency
   models/          # SQLAlchemy models, one module per domain
   schemas/         # Pydantic request/response models
@@ -83,7 +83,7 @@ Every new router must be imported and `app.include_router(...)`'d in `app/main.p
 - Never run `alembic downgrade`, `DROP`, `TRUNCATE`, or bulk `DELETE/UPDATE` against anything except a local dev DB, and never against production without explicit approval.
 - Razorpay webhooks must keep signature verification (current + previous secret) and receipt idempotency.
 - Keep rate limits (`middleware.rate_limit_for`) when adding auth, payment or AI endpoints.
-- Uploads go to Cloudinary; respect `MAX_IMAGE_UPLOAD_SIZE_MB` and body-size limits.
+- Uploads go through `app/core/storage.py` (S3, or Cloudinary when `DEBUG=true`); respect `MAX_IMAGE_UPLOAD_SIZE_MB` and body-size limits.
 
 ## Deployment
 - Runs on AWS EC2 behind Nginx (per project owner); reference systemd units (API, Celery worker, Celery Beat, Flower) and Redis settings are in `deploy/` — compare with the live units before changing anything.

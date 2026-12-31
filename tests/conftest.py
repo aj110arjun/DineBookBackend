@@ -46,7 +46,7 @@ os.environ["RESERVATION_EXPIRY_INTERVAL_SECONDS"] = "0"
 os.environ["TABLE_QUEUE_INTERVAL_SECONDS"] = "0"
 os.environ["AUTH_COOKIE_SECURE"] = "false"
 # Never talk to real providers from tests.
-for _name in ("SMTP_HOST", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CLOUDINARY_API_SECRET"):
+for _name in ("SMTP_HOST", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "AWS_SECRET_ACCESS_KEY", "CLOUDINARY_API_SECRET"):
     os.environ.pop(_name, None)
 os.environ["RAZORPAY_KEY_ID"] = "rzp_test_dinebook"
 os.environ["RAZORPAY_KEY_SECRET"] = "test-key-secret"
