@@ -1,17 +1,12 @@
 """Admin review of manager registrations: list, details, document preview, approve and reject."""
 
 import uuid
-import mimetypes
 from pathlib import Path
-from urllib.error import URLError
-from urllib.parse import urlparse
-from urllib.request import urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Response, Query, status
 from sqlalchemy import String, cast, or_
 from sqlalchemy.orm import Session
 
-from app.core.s3 import is_bucket_url
 from app.db.database import get_db
 from app.models.notifications import NotificationCategory, NotificationPriority, NotificationType
 from app.models.user import AccountStatus, User, UserRole
@@ -20,6 +15,8 @@ from app.models.restaurant import Restaurant, RestaurantStatus
 from app.models.restaurant_document import RestaurantDocument
 from app.models.restaurant_hours import RestaurantHours
 from app.routers.auth.admin_auth import current_admin
+from app.schemas.manager_profile import DocumentDownloadResponse
+from app.services import restaurant_documents
 
 
 router = APIRouter(
@@ -175,16 +172,7 @@ def get_manager_request_details(
             "status": restaurant.status.value,
             "created_at": restaurant.created_at,
         },
-        "documents": [
-            {
-                "id": str(document.id),
-                "document_type": document.document_type.value,
-                "file_name": document.file_name,
-                "file_path": document.file_path,
-                "created_at": document.created_at,
-            }
-            for document in documents
-        ],
+        "documents": [restaurant_documents.public_listing(document) for document in documents],
         "hours": [
             {
                 "id": str(hour.id),
@@ -198,6 +186,16 @@ def get_manager_request_details(
     }
 
 
+def _application_restaurant_id(db: Session, manager_id: uuid.UUID) -> uuid.UUID:
+    restaurant = db.query(Restaurant.id).filter(Restaurant.manager_id == manager_id).first()
+    if restaurant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Restaurant application not found.",
+        )
+    return restaurant.id
+
+
 @router.get("/requests/{manager_id}/documents/{document_id}/preview")
 def preview_manager_document(
     manager_id: uuid.UUID,
@@ -205,60 +203,10 @@ def preview_manager_document(
     admin: User = Depends(current_admin),
     db: Session = Depends(get_db),
 ) -> Response:
-    """Stream a manager's uploaded registration document for preview."""
-    restaurant = db.query(Restaurant).filter(Restaurant.manager_id == manager_id).first()
-    if restaurant is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Restaurant application not found.",
-        )
-
-    document = (
-        db.query(RestaurantDocument)
-        .filter(
-            RestaurantDocument.id == document_id,
-            RestaurantDocument.restaurant_id == restaurant.id,
-        )
-        .first()
-    )
-    if document is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Application document not found.",
-        )
-
-    parsed_url = urlparse(document.file_path)
-    host = parsed_url.hostname or ""
-    # Either backend may have stored the row (DEBUG mode or pre-S3 uploads).
-    legacy_cloudinary = host == "cloudinary.com" or host.endswith(".cloudinary.com")
-    if (
-        parsed_url.scheme not in {"http", "https"}
-        or not (is_bucket_url(host) or legacy_cloudinary)
-        or parsed_url.username
-        or parsed_url.password
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Document preview is unavailable.",
-        )
-
-    try:
-        # Storage URLs are HTTPS. Normalize older HTTP URLs to avoid
-        # forwarding an insecure request from the admin preview endpoint.
-        preview_url = parsed_url._replace(scheme="https").geturl()
-        with urlopen(preview_url, timeout=20) as upstream:  # noqa: S310 - https storage host checked above  # nosec B310
-            content = upstream.read()
-    except (URLError, TimeoutError, OSError):
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Unable to load document preview.",
-        )
-
+    """Stream a manager's private registration document to an admin for inline preview."""
+    restaurant_id = _application_restaurant_id(db, manager_id)
+    document, content, media_type = restaurant_documents.read(db, restaurant_id, document_id)
     filename = Path(document.file_name or "document").name.replace('"', "_")
-    media_type = mimetypes.guess_type(filename)[0]
-    if media_type not in {"application/pdf", "image/png", "image/jpeg"}:
-        media_type = "application/octet-stream"
-
     return Response(
         content=content,
         media_type=media_type,
@@ -268,6 +216,20 @@ def preview_manager_document(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get(
+    "/requests/{manager_id}/documents/{document_id}/download-url",
+    response_model=DocumentDownloadResponse,
+)
+def manager_document_download_url(
+    manager_id: uuid.UUID,
+    document_id: uuid.UUID,
+    admin: User = Depends(current_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return a short-lived download link for a manager's private registration document."""
+    return restaurant_documents.download_url(db, _application_restaurant_id(db, manager_id), document_id)
 
 
 @router.patch("/{manager_id}/approve", response_model=dict)

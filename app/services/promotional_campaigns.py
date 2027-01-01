@@ -593,7 +593,7 @@ def _cleanup_banner(public_id: str | None) -> None:
 
 def replace_banner(db: Session, scope: CampaignScope, campaign_id: uuid.UUID, image: UploadFile) -> dict[str, Any]:
     """Upload a campaign banner and replace the old one."""
-    from app.core.storage import storage_configured, upload_file
+    from app.core.storage import storage_configured, upload_public_file
     from app.services.customer_profile import validated_avatar
 
     _owned(db, scope, campaign_id)  # 404 before reading the upload
@@ -603,9 +603,7 @@ def replace_banner(db: Session, scope: CampaignScope, campaign_id: uuid.UUID, im
     db.commit()  # no lock or transaction is held during the upload
     new_public_id = None
     try:
-        result = upload_file(
-            io.BytesIO(content), folder=f"dinebook/campaign-banners/{campaign_id}", resource_type="image"
-        )
+        result = upload_public_file(io.BytesIO(content), folder=f"campaign-banners/{campaign_id}")
         new_public_id, url = result.get("public_id"), result.get("secure_url")
         if (
             not isinstance(new_public_id, str)

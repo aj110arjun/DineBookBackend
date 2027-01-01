@@ -83,7 +83,7 @@ Every new router must be imported and `app.include_router(...)`'d in `app/main.p
 - Never run `alembic downgrade`, `DROP`, `TRUNCATE`, or bulk `DELETE/UPDATE` against anything except a local dev DB, and never against production without explicit approval.
 - Razorpay webhooks must keep signature verification (current + previous secret) and receipt idempotency.
 - Keep rate limits (`middleware.rate_limit_for`) when adding auth, payment or AI endpoints.
-- Uploads go through `app/core/storage.py` (S3, or Cloudinary when `DEBUG=true`); respect `MAX_IMAGE_UPLOAD_SIZE_MB` and body-size limits.
+- Uploads go through `app/core/storage.py` (S3, or Cloudinary when `DEBUG=true`); respect `MAX_IMAGE_UPLOAD_SIZE_MB` and body-size limits. Use `upload_public_file` for images shown to users and `upload_private_file` for documents; never return private keys or URLs, only presign after a restaurant-scoped auth check (`services/restaurant_documents.py`). See `docs/engineering/S3_STORAGE.md`.
 
 ## Deployment
 - Runs on AWS EC2 behind Nginx (per project owner); reference systemd units (API, Celery worker, Celery Beat, Flower) and Redis settings are in `deploy/` — compare with the live units before changing anything.

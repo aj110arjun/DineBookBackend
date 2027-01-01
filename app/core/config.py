@@ -1,6 +1,7 @@
 """Application settings loaded from environment variables and ``.env``."""
 
 from decimal import Decimal
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -65,6 +66,9 @@ class Settings(BaseSettings):
     aws_secret_access_key: SecretStr | None = None
     aws_region: str | None = None
     aws_s3_bucket_name: str | None = None
+    # Public media (``public/`` prefix) is served from this CloudFront domain; the bucket stays private.
+    aws_cloudfront_domain: str | None = None
+    aws_private_url_expiry_seconds: int = Field(default=300, ge=60, le=3600)
     razorpay_key_id: str | None = None
     razorpay_key_secret: SecretStr | None = None
     razorpay_webhook_secret: SecretStr | None = None
@@ -199,6 +203,16 @@ class Settings(BaseSettings):
                 "REDIS_URL, CELERY_BROKER_URL and CELERY_RESULT_BACKEND must be redis:// or rediss:// URLs."
             )
         return value
+
+    @field_validator("aws_cloudfront_domain")
+    @classmethod
+    def validate_cloudfront_domain(cls, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        host = value.strip().removeprefix("https://").rstrip("/")
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", host):
+            raise ValueError("AWS_CLOUDFRONT_DOMAIN must be a bare host name, e.g. d111111abcdef8.cloudfront.net.")
+        return host.lower()
 
     @field_validator("restaurant_timezone")
     @classmethod

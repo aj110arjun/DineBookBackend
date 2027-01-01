@@ -32,7 +32,10 @@ shown in `repr()`/logs. Defined in `app/core/config.py`; `.env.example` lists th
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret), `GOOGLE_REDIRECT_URI` | for Google sign-in | Redirect URI must be `<backend>/api/auth/customer/google/callback` |
 | `DEBUG` | no (default `false`) | Media backend: `true` stores in Cloudinary, `false` in AWS S3 |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (secret) | when `DEBUG=true` | Images and documents (Cloudinary) |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (secret), `AWS_REGION`, `AWS_S3_BUCKET_NAME` | when `DEBUG=false` | Images and documents (S3) |
+| `AWS_REGION`, `AWS_S3_BUCKET_NAME` | when `DEBUG=false` | Images and documents (S3); see [S3_STORAGE.md](S3_STORAGE.md) |
+| `AWS_CLOUDFRONT_DOMAIN` | production | Bare CloudFront host serving `public/` media (bucket stays private) |
+| `AWS_PRIVATE_URL_EXPIRY_SECONDS` | no (default `300`) | Lifetime of presigned private-document links (60–3600) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (secret) | local dev only | Leave unset on EC2 so the instance role is used |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (secret) | for payments | Orders API and Checkout signature |
 | `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_WEBHOOK_PREVIOUS_SECRET` (secrets) | for webhooks | Current and rotation secret |
 | `AI_SUPPORT_ENABLED` (alias `AI_CHAT_ENABLED`) | no | AI support switch |
