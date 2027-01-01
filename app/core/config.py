@@ -259,6 +259,9 @@ class Settings(BaseSettings):
             raise ValueError("Production requires JWT_SECRET_KEY with at least 32 characters.")
         if not self.auth_cookie_secure:
             raise ValueError("Production requires AUTH_COOKIE_SECURE=true.")
+        if not self.debug and self.aws_s3_bucket_name and not self.aws_cloudfront_domain:
+            # Without it public media URLs would point at the private bucket and be stored broken.
+            raise ValueError("Production requires AWS_CLOUDFRONT_DOMAIN when media is stored in S3.")
         return self
 
     model_config = SettingsConfigDict(

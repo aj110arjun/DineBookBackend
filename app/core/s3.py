@@ -46,13 +46,17 @@ def public_url(key: str) -> str:
     """Return the CloudFront URL of a public object (direct S3 URL only if CloudFront is not configured)."""
     if settings.aws_cloudfront_domain:
         return f"https://{settings.aws_cloudfront_domain}/{key}"
-    # shortcut: direct S3 URLs 403 while Block Public Access is on; set AWS_CLOUDFRONT_DOMAIN in production.
+    if settings.is_production:
+        # Never persist a direct bucket URL in production: it 403s under Block Public Access.
+        raise RuntimeError("AWS_CLOUDFRONT_DOMAIN is not configured.")
+    # Local/staging convenience only; these URLs work only if the bucket allows reads.
     return f"https://{_bucket()}.s3.{settings.aws_region}.amazonaws.com/{key}"
 
 
 def put(key: str, data: bytes, content_type: str) -> str | None:
     """Store ``data`` at ``key``; return its public URL for ``public/`` keys, else ``None``."""
     is_public = key.startswith(_PUBLIC_PREFIX)
+    url = public_url(key) if is_public else None  # resolve first so a misconfiguration uploads nothing
     extra = {
         "ContentType": content_type,
         "ServerSideEncryption": "AES256",
@@ -60,7 +64,7 @@ def put(key: str, data: bytes, content_type: str) -> str | None:
         "CacheControl": "public, max-age=31536000, immutable" if is_public else "private, no-store",
     }
     _client().upload_fileobj(io.BytesIO(data), _bucket(), key, ExtraArgs=extra)
-    return public_url(key) if is_public else None
+    return url
 
 
 def presign(key: str, filename: str, content_type: str, expires: int) -> str:
@@ -78,12 +82,16 @@ def presign(key: str, filename: str, content_type: str, expires: int) -> str:
 
 
 def exists(key: str) -> bool:
-    """Return whether ``key`` exists; a missing or forbidden object counts as absent."""
+    """Return whether ``key`` exists.
+
+    Only "not found" counts as absent. With ``s3:ListBucket`` granted, S3 answers a missing key with 404,
+    so a 403 means a real permission problem and is raised for callers to log and report as unavailable.
+    """
     try:
         _client().head_object(Bucket=_bucket(), Key=key)
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
-        if code in {"404", "NoSuchKey", "NotFound", "403", "Forbidden"}:
+        if code in {"404", "NoSuchKey", "NotFound"}:
             return False
         raise
     return True
