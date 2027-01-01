@@ -8,7 +8,13 @@ from app.db.database import Base
 from app.models import Restaurant, RestaurantStatus, User
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+alembic_database_url = settings.database_url.replace(
+    "+asyncpg", "+psycopg"
+)
+config.set_main_option(
+    "sqlalchemy.url",
+    alembic_database_url.replace("%", "%%"),
+)
 if config.config_file_name:
     fileConfig(config.config_file_name)
 
