@@ -14,9 +14,7 @@ chosen per call, so toggling ``settings.debug`` (e.g. in tests) takes effect at 
 
 import logging
 import re
-import unicodedata
 import uuid
-from urllib.parse import quote
 
 from app.core import cloudinary, s3
 from app.core.config import settings
@@ -131,20 +129,6 @@ def _content_type_for_key(key: str) -> str:
 def _download_filename(filename: str | None, key: str) -> str:
     name = re.sub(r"[^A-Za-z0-9._ -]", "_", (filename or "").replace("\\", "/").rsplit("/", 1)[-1])
     return name.strip(" .")[:120] or f"document{key[key.rfind('.') :]}"
-
-
-def content_disposition(disposition: str, filename: str | None, key: str) -> str:
-    """Return a header-safe ``Content-Disposition`` for ``filename`` (RFC 6266 / RFC 5987).
-
-    The quoted ``filename`` is an ASCII-only fallback; ``filename*`` carries the original UTF-8 name
-    percent-encoded, so CR/LF, quotes and non-Latin-1 characters can never reach the raw header.
-    """
-    base = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
-    base = "".join(character for character in base if unicodedata.category(character)[0] != "C").strip(" .")[:120]
-    ascii_name = _download_filename(base, key)
-    if not base or base == ascii_name:
-        return f'{disposition}; filename="{ascii_name}"'
-    return f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(base, safe='')}"
 
 
 def generate_private_download_url(key: str, filename: str | None = None) -> dict:

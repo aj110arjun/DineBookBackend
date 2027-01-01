@@ -100,7 +100,7 @@ AWS_S3_BUCKET_NAME=dinebook-media-storage
 AWS_CLOUDFRONT_DOMAIN=dxxxxxxxxxxxx.cloudfront.net
 AWS_PRIVATE_URL_EXPIRY_SECONDS=300
 ```
-`AWS_CLOUDFRONT_DOMAIN` is a bare host without `https://`. With `APP_ENV=production` and S3 storage, the API refuses to start without it, so public URLs are never stored as direct (403) bucket URLs. Leave `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` unset so boto3 uses the instance role.
+`AWS_CLOUDFRONT_DOMAIN` is a bare host without `https://`. Leave `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` unset so boto3 uses the instance role.
 
 ## Deploy on EC2
 ```bash
