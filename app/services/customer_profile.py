@@ -9,7 +9,7 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.storage import delete_file, storage_configured, upload_file
+from app.core.storage import delete_file, storage_configured, upload_public_file
 from app.core.config import settings
 from app.models.user import User
 from app.schemas.customer import CustomerProfileUpdate
@@ -85,7 +85,7 @@ def replace_avatar(db: Session, customer: User, image: UploadFile, *, folder: st
         raise HTTPException(status_code=503, detail="Profile photo uploads are currently unavailable.")
     new_public_id = None
     try:
-        result = upload_file(io.BytesIO(content), folder=f"dinebook/{folder}/{customer.id}", resource_type="image")
+        result = upload_public_file(io.BytesIO(content), folder=f"{folder}/{customer.id}")
         new_public_id, url = result.get("public_id"), result.get("secure_url")
         if (
             not isinstance(new_public_id, str)

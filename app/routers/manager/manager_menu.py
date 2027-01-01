@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db.database import get_db
 from app.models.menu import Category, Food, FoodImage, FoodVariant
-from app.core.storage import delete_file, upload_file
+from app.core.storage import delete_file, upload_public_file
 from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.routers.auth.manager_auth import current_manager
@@ -169,7 +169,7 @@ async def read_menu_image(image: UploadFile) -> bytes:
 
 def store_menu_image(content: bytes, restaurant_id: uuid.UUID, food_id: uuid.UUID) -> tuple[str, str]:
     """Upload a validated dish image to storage and return its public ID and URL."""
-    result = upload_file(content, folder=f"dinebook/restaurants/{restaurant_id}/menu/{food_id}", resource_type="image")
+    result = upload_public_file(content, folder=f"restaurants/{restaurant_id}/menu/{food_id}")
     public_id, secure_url = result.get("public_id"), result.get("secure_url")
     if not public_id or not secure_url:
         raise RuntimeError("Image provider did not return a public ID and URL.")

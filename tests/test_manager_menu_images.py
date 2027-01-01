@@ -33,8 +33,8 @@ def test_create_dish_with_image_stores_and_returns_its_url(client, menu, monkeyp
     manager, category = menu
     monkeypatch.setattr(
         manager_menu,
-        "upload_file",
-        lambda content, folder, resource_type: {"public_id": "dish-1", "secure_url": "https://img.test/dish-1.png"},
+        "upload_public_file",
+        lambda content, folder: {"public_id": "dish-1", "secure_url": "https://img.test/dish-1.png"},
     )
     response = create_dish(client, manager, category, files={"image": ("dish.png", PNG, "image/png")})
     assert response.status_code == 201

@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.storage import storage_configured, upload_file
+from app.core.storage import storage_configured, upload_public_file
 from app.core.config import settings
 from app.models.restaurant import Restaurant, RestaurantStatus
 from app.models.restaurant_document import RestaurantDocument, RestaurantDocumentType
@@ -129,9 +129,7 @@ def replace_branding(db, manager, image):
         raise HTTPException(503, "Restaurant image uploads are currently unavailable.")
     public_id = None
     try:
-        result = upload_file(
-            io.BytesIO(content), folder=f"dinebook/restaurants/{restaurant.id}/branding", resource_type="image"
-        )
+        result = upload_public_file(io.BytesIO(content), folder=f"restaurants/{restaurant.id}/branding")
         public_id, url = result.get("public_id"), result.get("secure_url")
         if (
             not isinstance(public_id, str)

@@ -17,6 +17,7 @@ from app.models.menu import Category, Food
 from app.models.user import User, UserRole
 from app.services.notifications import create_notification
 from app.services.menu_listing import menu_page
+from app.services import restaurant_documents
 from app.tasks.dispatch import dispatch_email
 from app.routers.auth.admin_auth import current_admin
 
@@ -303,16 +304,7 @@ def get_restaurant_details(
             "status": manager.status.value,
             "is_active": manager.is_active,
         },
-        "documents": [
-            {
-                "id": str(document.id),
-                "document_type": document.document_type.value,
-                "file_name": document.file_name,
-                "file_path": document.file_path,
-                "created_at": document.created_at,
-            }
-            for document in documents
-        ],
+        "documents": [restaurant_documents.public_listing(document) for document in documents],
         "menu": [
             {
                 "id": str(category.id),

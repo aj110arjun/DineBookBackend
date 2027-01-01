@@ -140,3 +140,10 @@ class ManagerProfileResponse(BaseModel):
 
     manager: ManagerDetails
     restaurant: RestaurantDetails | None
+
+
+class DocumentDownloadResponse(BaseModel):
+    """A short-lived link to a private document."""
+
+    url: str
+    expires_in: int

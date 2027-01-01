@@ -1,5 +1,7 @@
 """Manager profile and restaurant details endpoints."""
 
+import uuid
+
 from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy.orm import Session
 
@@ -8,13 +10,14 @@ from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.routers.auth.manager_auth import current_manager
 from app.schemas.manager_profile import (
+    DocumentDownloadResponse,
     ManagerDetails,
     ManagerProfileResponse,
     ManagerProfileUpdate,
     RestaurantDetails,
     RestaurantProfileUpdate,
 )
-from app.services import customer_profile, manager_profile
+from app.services import customer_profile, manager_profile, restaurant_documents
 
 router = APIRouter(prefix="/api/manager/profile", tags=["manager profile"])
 
@@ -65,3 +68,12 @@ def upload_branding(
 ):
     """Upload or replace the restaurant's branding image."""
     return manager_profile.replace_branding(db, manager, image)
+
+
+@router.get("/documents/{document_id}/download-url", response_model=DocumentDownloadResponse)
+def document_download_url(
+    document_id: uuid.UUID, manager: User = Depends(current_manager), db: Session = Depends(get_db)
+):
+    """Return a short-lived download link for one of the manager's own registration documents."""
+    restaurant = manager_profile.owned_restaurant(db, manager)
+    return restaurant_documents.download_url(db, restaurant.id, document_id)

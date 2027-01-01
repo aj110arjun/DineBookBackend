@@ -20,7 +20,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
-from app.core.storage import delete_file, upload_file
+from app.core.storage import delete_file, upload_private_file, upload_public_file
 from app.core.config import settings
 from app.tasks.dispatch import dispatch_email
 from app.core.otp import verification_code_expired
@@ -465,17 +465,18 @@ async def register_manager(
                     detail=f"File '{upload.filename}' is too large.",
                 )
 
-            result = upload_file(
-                file=file_content,
-                folder=(f"dinebook/restaurants/{restaurant.id}/documents"),
-                resource_type=resource_type,
-            )
+            if document_type == RestaurantDocumentType.BRANDING_IMAGE:
+                # Branding is shown on public listings, so it is public media.
+                result = upload_public_file(file_content, folder=f"restaurants/{restaurant.id}/branding")
+                stored_path = result.get("secure_url")
+            else:
+                # Registration/identity documents: store the private key only, never a URL.
+                result = upload_private_file(file_content, folder=f"restaurants/{restaurant.id}/documents")
+                stored_path = result.get("public_id")
 
-            secure_url = result.get("secure_url")
             public_id = result.get("public_id")
-
-            if not secure_url or not public_id:
-                raise RuntimeError(f"S3 upload failed for '{upload.filename}'.")
+            if not stored_path or not public_id:
+                raise RuntimeError("Storage upload returned an incomplete response.")
 
             uploaded_files.append((public_id, resource_type))
 
@@ -484,7 +485,7 @@ async def register_manager(
                     restaurant_id=restaurant.id,
                     document_type=document_type,
                     file_name=_safe_display_filename(upload.filename),
-                    file_path=secure_url,
+                    file_path=stored_path,
                 )
             )
 
@@ -516,11 +517,7 @@ async def register_manager(
                     detail="Interior media content must be a valid PNG or JPEG image.",
                 )
 
-            result = upload_file(
-                file=file_content,
-                folder=(f"dinebook/restaurants/{restaurant.id}/interior"),
-                resource_type="image",
-            )
+            result = upload_public_file(file_content, folder=f"restaurants/{restaurant.id}/interior")
 
             secure_url = result.get("secure_url")
             public_id = result.get("public_id")
