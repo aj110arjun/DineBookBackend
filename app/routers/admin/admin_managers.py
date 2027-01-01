@@ -1,12 +1,12 @@
 """Admin review of manager registrations: list, details, document preview, approve and reject."""
 
 import uuid
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Response, Query, status
 from sqlalchemy import String, cast, or_
 from sqlalchemy.orm import Session
 
+from app.core import storage
 from app.db.database import get_db
 from app.models.notifications import NotificationCategory, NotificationPriority, NotificationType
 from app.models.user import AccountStatus, User, UserRole
@@ -206,12 +206,11 @@ def preview_manager_document(
     """Stream a manager's private registration document to an admin for inline preview."""
     restaurant_id = _application_restaurant_id(db, manager_id)
     document, content, media_type = restaurant_documents.read(db, restaurant_id, document_id)
-    filename = Path(document.file_name or "document").name.replace('"', "_")
     return Response(
         content=content,
         media_type=media_type,
         headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Disposition": storage.content_disposition("inline", document.file_name, document.file_path),
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },

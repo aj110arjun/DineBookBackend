@@ -162,3 +162,22 @@ def test_public_and_manager_responses_never_contain_private_keys(client, world):
         response = client.get(path, headers=headers)
         assert response.status_code == 200, path
         assert "private/" not in response.text, path
+
+
+def test_admin_preview_handles_non_latin_filenames(client, db, world):
+    world["document"].file_name = "FSSAI लाइसेंस.pdf"
+    db.commit()
+    response = client.get(admin_url(world, "preview"), headers=auth_headers(world["admin"]))
+    assert response.status_code == 200 and response.content == PDF
+    assert "filename*=UTF-8''FSSAI%20" in response.headers["content-disposition"]
+
+
+def test_storage_permission_errors_surface_as_unavailable_not_missing(client, world, fake_s3, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    def denied(Bucket, Key):  # noqa: N803 - boto3 signature
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "HeadObject")
+
+    monkeypatch.setattr(fake_s3, "head_object", denied)
+    response = client.get(admin_url(world), headers=auth_headers(world["admin"]))
+    assert response.status_code == 503 and fake_s3.presigned == []
