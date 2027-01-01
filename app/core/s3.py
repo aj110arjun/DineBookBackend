@@ -17,20 +17,35 @@ _SIGNATURES = (
 
 
 def configured() -> bool:
-    """Return whether S3 credentials, region and bucket are all set."""
-    return all(
-        (settings.aws_access_key_id, settings.aws_secret_access_key, settings.aws_region, settings.aws_s3_bucket_name)
+    """Return whether S3 storage is configured."""
+    has_access_key = bool(settings.aws_access_key_id)
+    has_secret_key = bool(settings.aws_secret_access_key)
+
+    # Credentials must either both be configured or both be absent.
+    credentials_valid = has_access_key == has_secret_key
+
+    return bool(
+        settings.aws_region
+        and settings.aws_s3_bucket_name
+        and credentials_valid
     )
 
 
 @lru_cache(maxsize=1)
 def _client():
-    return boto3.client(
-        "s3",
-        region_name=settings.aws_region,
-        aws_access_key_id=settings.aws_access_key_id,
-        aws_secret_access_key=reveal(settings.aws_secret_access_key),
-    )
+    kwargs = {
+        "region_name": settings.aws_region,
+    }
+
+    # Use explicit credentials only when both are configured.
+    # Otherwise boto3 automatically uses the EC2 IAM role.
+    if settings.aws_access_key_id and settings.aws_secret_access_key:
+        kwargs["aws_access_key_id"] = settings.aws_access_key_id
+        kwargs["aws_secret_access_key"] = reveal(
+            settings.aws_secret_access_key
+        )
+
+    return boto3.client("s3", **kwargs)
 
 
 def _content_type(data: bytes) -> tuple[str, str]:
