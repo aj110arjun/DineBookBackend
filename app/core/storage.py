@@ -46,7 +46,7 @@ class InvalidStorageRequest(ValueError):
 
 
 def _backend():
-    return cloudinary if settings.debug else s3
+    return cloudinary if settings.media_storage_backend == "cloudinary" else s3
 
 
 def storage_configured() -> bool:
