@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, Query, status
 from sqlalchemy import String, cast, or_
 from sqlalchemy.orm import Session
 
+from app.core.s3 import is_bucket_url
 from app.db.database import get_db
 from app.models.notifications import NotificationCategory, NotificationPriority, NotificationType
 from app.models.user import AccountStatus, User, UserRole
@@ -227,10 +228,12 @@ def preview_manager_document(
         )
 
     parsed_url = urlparse(document.file_path)
-    cloudinary_host = parsed_url.hostname or ""
+    host = parsed_url.hostname or ""
+    # Either backend may have stored the row (DEBUG mode or pre-S3 uploads).
+    legacy_cloudinary = host == "cloudinary.com" or host.endswith(".cloudinary.com")
     if (
         parsed_url.scheme not in {"http", "https"}
-        or not (cloudinary_host == "cloudinary.com" or cloudinary_host.endswith(".cloudinary.com"))
+        or not (is_bucket_url(host) or legacy_cloudinary)
         or parsed_url.username
         or parsed_url.password
     ):
@@ -240,10 +243,10 @@ def preview_manager_document(
         )
 
     try:
-        # Cloudinary secure URLs are HTTPS. Normalize older HTTP URLs to avoid
+        # Storage URLs are HTTPS. Normalize older HTTP URLs to avoid
         # forwarding an insecure request from the admin preview endpoint.
         preview_url = parsed_url._replace(scheme="https").geturl()
-        with urlopen(preview_url, timeout=20) as upstream:  # noqa: S310 - https Cloudinary host checked above  # nosec B310
+        with urlopen(preview_url, timeout=20) as upstream:  # noqa: S310 - https storage host checked above  # nosec B310
             content = upstream.read()
     except (URLError, TimeoutError, OSError):
         raise HTTPException(

@@ -30,7 +30,9 @@ shown in `repr()`/logs. Defined in `app/core/config.py`; `.env.example` lists th
 | `PAYMENT_RECONCILIATION_ENABLED` | no | Read-only Razorpay check of lapsed holds (default `false`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` (secret), `SMTP_FROM_EMAIL`, `SMTP_USE_TLS` | for e-mail | Verification codes, confirmations |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret), `GOOGLE_REDIRECT_URI` | for Google sign-in | Redirect URI must be `<backend>/api/auth/customer/google/callback` |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (secret) | for uploads | Images and documents |
+| `DEBUG` | no (default `false`) | Media backend: `true` stores in Cloudinary, `false` in AWS S3 |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (secret) | when `DEBUG=true` | Images and documents (Cloudinary) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (secret), `AWS_REGION`, `AWS_S3_BUCKET_NAME` | when `DEBUG=false` | Images and documents (S3) |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (secret) | for payments | Orders API and Checkout signature |
 | `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_WEBHOOK_PREVIOUS_SECRET` (secrets) | for webhooks | Current and rotation secret |
 | `AI_SUPPORT_ENABLED` (alias `AI_CHAT_ENABLED`) | no | AI support switch |

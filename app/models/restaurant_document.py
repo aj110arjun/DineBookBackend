@@ -23,7 +23,7 @@ class RestaurantDocumentType(str, enum.Enum):
 
 
 class RestaurantDocument(Base):
-    """A registration document stored in Cloudinary for admin review."""
+    """A registration document stored in S3 for admin review."""
 
     __tablename__ = "restaurant_documents"
     __table_args__ = (

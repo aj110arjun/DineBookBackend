@@ -20,7 +20,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
-from app.core.cloudinary import delete_file, upload_file
+from app.core.storage import delete_file, upload_file
 from app.core.config import settings
 from app.tasks.dispatch import dispatch_email
 from app.core.otp import verification_code_expired
@@ -379,7 +379,7 @@ async def register_manager(
     db.add(restaurant)
     db.flush()
 
-    # Keep track of uploaded Cloudinary files so they can be
+    # Keep track of uploaded S3 files so they can be
     # deleted if the database transaction fails.
     uploaded_files: list[tuple[str, str]] = []
 
@@ -430,7 +430,7 @@ async def register_manager(
                 )
             )
 
-        # Upload required/optional documents to Cloudinary.
+        # Upload required/optional documents to storage.
         for (
             upload,
             document_type,
@@ -475,7 +475,7 @@ async def register_manager(
             public_id = result.get("public_id")
 
             if not secure_url or not public_id:
-                raise RuntimeError(f"Cloudinary upload failed for '{upload.filename}'.")
+                raise RuntimeError(f"S3 upload failed for '{upload.filename}'.")
 
             uploaded_files.append((public_id, resource_type))
 
@@ -526,7 +526,7 @@ async def register_manager(
             public_id = result.get("public_id")
 
             if not secure_url or not public_id:
-                raise RuntimeError("Cloudinary interior image upload failed.")
+                raise RuntimeError("S3 interior image upload failed.")
 
             uploaded_files.append((public_id, "image"))
 
